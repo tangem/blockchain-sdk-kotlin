@@ -61,7 +61,11 @@ internal class SolanaWalletManagerNFTTest {
         }.getOrNull()
 
         every { api.getAccountInfoNew(any(), any()) } returns accountInfo(null)
-        every { api.getLatestBlockhashInfo(any()) } returns SolanaBlockhashInfo(blockhash = recipient.toBase58(), 1)
+        every { api.getLatestBlockhashInfo(any()) } returns SolanaBlockhashInfo(
+            blockhash = recipient.toBase58(),
+            slot = 1,
+            lastValidBlockHeight = 0,
+        )
         every { api.getFeeForMessage(any<SolanaTransaction>(), any()) } returns mockk<FeeInfo> {
             every { value } returns NETWORK_FEE
         }

@@ -121,6 +121,18 @@ sealed class BlockchainSdkError(
         data object NFTInvalidCollection : Solana(24, "Invalid NFT collection")
 
         data object NFTTransferRejected : Solana(25, "The NFT's rules don't allow this transfer")
+
+        data object GaslessTransactionAlreadySigned :
+            Solana(26, "Transaction already carries a signature that a fee payer rewrite would invalidate")
+
+        data object GaslessFeePayerAlreadyPresent :
+            Solana(27, "Fee payer is already one of the transaction's accounts")
+
+        data object GaslessMessageTooLarge :
+            Solana(28, "Transaction message leaves no room for the fee payer key")
+
+        data object GaslessUnexpectedSigners :
+            Solana(29, "Gasless transaction must be signed only by the fee payer and the wallet")
     }
 
     sealed class Polkadot(
