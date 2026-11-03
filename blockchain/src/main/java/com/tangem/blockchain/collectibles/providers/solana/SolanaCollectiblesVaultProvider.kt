@@ -31,12 +31,12 @@ import org.p2p.solanaj.core.PublicKey
 import org.p2p.solanaj.core.TransactionInstruction
 
 internal class SolanaCollectiblesVaultProvider(
-    private val coldOwner: PublicKey,
+    private val owner: PublicKey,
     private val multiNetworkProvider: MultiNetworkProvider<SolanaNetworkService>,
 ) : CollectiblesVaultProvider {
 
     private val transactionBuilder = SolanaTransactionBuilder(
-        account = coldOwner,
+        account = owner,
         multiNetworkProvider = multiNetworkProvider,
     )
 
@@ -78,10 +78,10 @@ internal class SolanaCollectiblesVaultProvider(
             runCatching { GachaVaultParser.parse(vault, rawData.decodeBase64Bytes()) }.getOrNull()
                 ?: return Result.Failure(BlockchainSdkError.CustomError("Failed to parse vault account"))
 
-        // The address was derived from this wallet's key, so a different cold owner means the account is not what
+        // The address was derived from this wallet's key, so a different owner means the account is not what
         // it claims to be. Reported rather than silently accepted.
-        if (parsed.coldOwner != coldOwner.toBase58()) {
-            return Result.Failure(BlockchainSdkError.CustomError("Vault belongs to a different cold owner"))
+        if (parsed.owner != owner.toBase58()) {
+            return Result.Failure(BlockchainSdkError.CustomError("Vault belongs to a different owner"))
         }
 
         return Result.Success(parsed)
@@ -101,20 +101,20 @@ internal class SolanaCollectiblesVaultProvider(
     }
 
     override suspend fun buildInitCollectiblesVault(
-        hotDelegate: String,
+        sessionKey: String,
         perSpinCap: Long,
         dailyCap: Long,
     ): Result<TransactionData.Compiled> {
         validateCaps(perSpinCap = perSpinCap, dailyCap = dailyCap)?.let { return it }
 
         val vault = vaultAddress().successOr { return it }
-        val delegate = publicKey(hotDelegate).successOr { return it }
+        val sessionPublicKey = publicKey(sessionKey).successOr { return it }
 
         val initVault = GachaInitVaultInstruction.create(
             vault = vault,
-            coldOwner = coldOwner,
-            payer = coldOwner,
-            hotDelegate = delegate,
+            owner = owner,
+            payer = owner,
+            sessionKey = sessionPublicKey,
             perSpinCap = perSpinCap,
             dailyCap = dailyCap,
         )
@@ -134,23 +134,23 @@ internal class SolanaCollectiblesVaultProvider(
     }
 
     override suspend fun buildUpdateCollectiblesVault(
-        hotDelegate: String?,
+        sessionKey: String?,
         perSpinCap: Long?,
         dailyCap: Long?,
     ): Result<TransactionData.Compiled> {
-        if (hotDelegate == null && perSpinCap == null && dailyCap == null) {
+        if (sessionKey == null && perSpinCap == null && dailyCap == null) {
             return Result.Failure(BlockchainSdkError.CustomError("Nothing to update"))
         }
 
         validateCapsOnUpdate(perSpinCap = perSpinCap, dailyCap = dailyCap)?.let { return it }
 
-        val delegate = hotDelegate?.let { publicKey(it).successOr { failure -> return failure } }
+        val sessionPublicKey = sessionKey?.let { publicKey(it).successOr { failure -> return failure } }
         val vault = vaultAddress().successOr { return it }
 
         val updateVault = GachaUpdateVaultInstruction.create(
             vault = vault,
-            coldOwner = coldOwner,
-            hotDelegate = delegate,
+            owner = owner,
+            sessionKey = sessionPublicKey,
             perSpinCap = perSpinCap,
             dailyCap = dailyCap,
         )
@@ -175,13 +175,13 @@ internal class SolanaCollectiblesVaultProvider(
                 add(
                     GachaCloseTokenAccountInstruction.create(
                         vault = vault,
-                        coldOwner = coldOwner,
+                        owner = owner,
                         tokenAccount = vaultUsdc,
                     ),
                 )
             }
 
-            add(GachaCloseVaultInstruction.create(vault = vault, coldOwner = coldOwner))
+            add(GachaCloseVaultInstruction.create(vault = vault, owner = owner))
         }
 
         val transaction = transactionBuilder.buildUnsignedTransaction(
@@ -194,7 +194,7 @@ internal class SolanaCollectiblesVaultProvider(
     }
 
     override suspend fun sendPurchasePack(
-        hotDelegate: String,
+        sessionKey: String,
         amount: Long,
         feeAmount: Long,
         memo: String,
@@ -207,12 +207,12 @@ internal class SolanaCollectiblesVaultProvider(
             return Result.Failure(BlockchainSdkError.CustomError("Invalid memo"))
         }
 
-        val delegate = publicKey(hotDelegate).successOr { return it }
+        val sessionPublicKey = publicKey(sessionKey).successOr { return it }
         val config = config().successOr { return it }
 
         val purchasePack = purchasePackInstruction(
             config = config,
-            hotDelegate = delegate,
+            sessionKey = sessionPublicKey,
             amount = amount,
             feeAmount = feeAmount,
             memo = chainMemo,
@@ -220,7 +220,7 @@ internal class SolanaCollectiblesVaultProvider(
 
         // The memo is top level and precedes `purchase_pack`: the gacha counts a spin by it, not by the argument
         val transaction = SolanaTransactionBuilder(
-            account = delegate,
+            account = sessionPublicKey,
             multiNetworkProvider = multiNetworkProvider,
         )
             .buildUnsignedTransaction(
@@ -237,7 +237,7 @@ internal class SolanaCollectiblesVaultProvider(
         val signature = signer(transaction.getSerializedMessage()).successOr { return it }
         val signedTransaction = SolanaTransactionHelper.putSignature(
             transaction = transaction.toWireBytes(),
-            signerPublicKey = delegate.toByteArray(),
+            signerPublicKey = sessionPublicKey.toByteArray(),
             signature = signature,
         ).successOr { return it }
 
@@ -248,7 +248,7 @@ internal class SolanaCollectiblesVaultProvider(
 
     private fun purchasePackInstruction(
         config: GachaConfig,
-        hotDelegate: PublicKey,
+        sessionKey: PublicKey,
         amount: Long,
         feeAmount: Long,
         memo: String,
@@ -264,7 +264,7 @@ internal class SolanaCollectiblesVaultProvider(
             GachaPurchasePackInstruction.create(
                 config = configAddress,
                 vault = vault,
-                sessionKey = hotDelegate,
+                sessionKey = sessionKey,
                 usdcMint = usdcMint,
                 vaultUsdc = vaultUsdc,
                 gachaUsdc = gachaUsdc,
@@ -288,7 +288,7 @@ internal class SolanaCollectiblesVaultProvider(
 
         return Result.Success(
             SolanaAssociatedTokenProgram.createIdempotentInstruction(
-                payer = coldOwner,
+                payer = owner,
                 associatedAccount = vaultUsdc,
                 owner = vault,
                 mint = mint,
@@ -425,7 +425,7 @@ internal class SolanaCollectiblesVaultProvider(
         onFailure = { Result.Failure(BlockchainSdkError.CustomError("Invalid public key")) },
     )
 
-    private fun vaultAddress(): Result<PublicKey> = GachaVaultProgram.vaultAddress(coldOwner).fold(
+    private fun vaultAddress(): Result<PublicKey> = GachaVaultProgram.vaultAddress(owner).fold(
         onSuccess = { Result.Success(it) },
         onFailure = { Result.Failure(BlockchainSdkError.CustomError("Failed to derive vault address")) },
     )

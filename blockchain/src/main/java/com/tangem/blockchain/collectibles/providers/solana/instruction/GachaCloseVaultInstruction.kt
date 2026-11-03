@@ -7,7 +7,7 @@ import org.p2p.solanaj.core.TransactionInstruction
 import org.p2p.solanaj.programs.Program
 
 /**
- * `close_vault()` — closes the vault and returns its rent to `cold_owner`.
+ * `close_vault()` — closes the vault and returns its rent to `owner`.
  */
 internal object GachaCloseVaultInstruction {
 
@@ -15,15 +15,14 @@ internal object GachaCloseVaultInstruction {
     private val DISCRIMINATOR = GachaVaultProgram.discriminator(141, 103, 17, 126, 72, 75, 29, 29)
 
     /**
-     * Fails on-chain with `6014 VaultNotClean` while a buyback delegate is live — and that is the only state the
-     * program refuses to close over. Token accounts the vault still owns are not checked: closing the vault first
+     * The program checks nothing about what the vault still owns: closing it first leaves token accounts and their
 
-     * along with it. Ordering the close after them is the caller's responsibility.
+     * responsibility.
      */
-    fun create(vault: PublicKey, coldOwner: PublicKey): TransactionInstruction {
+    fun create(vault: PublicKey, owner: PublicKey): TransactionInstruction {
         val keys = listOf(
             AccountMeta(vault, /* isSigner = */ false, /* isWritable = */ true),
-            AccountMeta(coldOwner, /* isSigner = */ true, /* isWritable = */ true),
+            AccountMeta(owner, /* isSigner = */ true, /* isWritable = */ true),
         )
 
         return Program.createTransactionInstruction(

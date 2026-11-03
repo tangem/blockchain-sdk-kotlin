@@ -13,21 +13,21 @@ import org.p2p.solanaj.programs.Program
  */
 internal object GachaVaultProgram {
 
-    val programId = PublicKey("29agFEruMu2jedVwnDgKPuq7ejmTiB7sEqzdhufQQS9u")
+    val programId = PublicKey("FKWs2cd5E9Fi8t2Gqbq6SkgekL4MJwZgkRMrGFcPGVvt")
 
     val systemProgramId: PublicKey = Program.Id.system
 
     private val configSeed = "config".toByteArray()
     private val vaultSeed = "vault".toByteArray()
 
-    /** `PDA(["config"], programId)`. On devnet resolves to `53EDbBLB1sQuVv6aH7us9TQ7XSGXFijPmPdAGNcY8Y1d`. */
+    /** `PDA(["config"], programId)`. On devnet resolves to `2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt`. */
     fun configAddress(): Result<PublicKey> = runCatching {
         PublicKey.findProgramAddress(listOf(configSeed), programId).address
     }
 
-    /** `PDA(["vault", cold_owner], programId)`. The vault address depends on the cold key only. */
-    fun vaultAddress(coldOwner: PublicKey): Result<PublicKey> = runCatching {
-        PublicKey.findProgramAddress(listOf(vaultSeed, coldOwner.toByteArray()), programId).address
+    /** `PDA(["vault", owner], programId)`. The vault address depends on the owner key only. */
+    fun vaultAddress(owner: PublicKey): Result<PublicKey> = runCatching {
+        PublicKey.findProgramAddress(listOf(vaultSeed, owner.toByteArray()), programId).address
     }
 
     /**

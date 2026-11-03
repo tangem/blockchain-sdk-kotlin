@@ -21,13 +21,13 @@ internal object DefaultCollectiblesVaultProvider : CollectiblesVaultProvider {
     override suspend fun getCollectiblesVaultUsdc(): Result<CollectiblesVaultUsdc> = unsupported()
 
     override suspend fun buildInitCollectiblesVault(
-        hotDelegate: String,
+        sessionKey: String,
         perSpinCap: Long,
         dailyCap: Long,
     ): Result<TransactionData.Compiled> = unsupported()
 
     override suspend fun buildUpdateCollectiblesVault(
-        hotDelegate: String?,
+        sessionKey: String?,
         perSpinCap: Long?,
         dailyCap: Long?,
     ): Result<TransactionData.Compiled> = unsupported()
@@ -35,7 +35,7 @@ internal object DefaultCollectiblesVaultProvider : CollectiblesVaultProvider {
     override suspend fun buildCloseCollectiblesVault(): Result<TransactionData.Compiled> = unsupported()
 
     override suspend fun sendPurchasePack(
-        hotDelegate: String,
+        sessionKey: String,
         amount: Long,
         feeAmount: Long,
         memo: String,
