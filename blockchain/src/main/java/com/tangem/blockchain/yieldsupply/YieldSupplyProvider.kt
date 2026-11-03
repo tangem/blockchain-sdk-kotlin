@@ -84,6 +84,41 @@ interface YieldSupplyProvider {
     suspend fun checkModuleVersionStatus(): YieldModuleVersionStatus
 
     /**
+     *  Retrieves the wrapped native token (e.g. WETH) the yield module uses.
+     *
+     *  Read from the latest module implementation, so it is available before the module is deployed or
+     *  upgraded. Throws when it cannot be read.
+     */
+    suspend fun getWrappedNative(): String
+
+    /**
+     *  Retrieves the address of the Aave pool the yield module supplies to.
+     *
+     *  Read from the latest module implementation, like [getWrappedNative]. Throws when it cannot be read.
+     */
+    suspend fun getAavePoolAddress(): String
+
+    /**
+     *  Checks whether new deposits of the given yield token into the user's yield module are suspended.
+     *
+     *  Returns false when the factory confirms that the module is not deployed, or when the module implementation
+     *  predates entry suspension (before V3). Throws when the answer cannot be read, including a failed module
+     *  address lookup.
+     *
+     *  @param tokenContractAddress The contract address of the yield token.
+     */
+    suspend fun isEntrySuspended(tokenContractAddress: String): Boolean
+
+    /**
+     *  Retrieves the liquidity of the given asset available in the Aave pool, i.e. how much of it
+     *  can be withdrawn right now. The pool is the one returned by [getAavePoolAddress].
+     *  Throws when it cannot be read.
+     *
+     *  @param tokenContractAddress The contract address of the asset.
+     */
+    suspend fun getVirtualUnderlyingBalance(tokenContractAddress: String, decimals: Int): BigDecimal
+
+    /**
      *  Checks if the given spender address is allowed in the SwapExecutionRegistry.
      *
      *  @param spenderAddress The address to check.
