@@ -68,11 +68,11 @@ internal class GachaPurchasePackInstructionTest {
     )
 
     private companion object {
-        const val CONFIG = "53EDbBLB1sQuVv6aH7us9TQ7XSGXFijPmPdAGNcY8Y1d"
-        const val VAULT = "aBRHcE97NY1MjVqGbc2LX2cApfPg9r5h5T1KNZS93oA"
+        const val CONFIG = "2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt"
+        const val VAULT = "6AKsbXpShuotdPM2PSjnmtf6y1gy5JVa93g9pb2bE8Tu"
         const val SESSION_KEY = "CfzgiAsor8k46oAr1zLybapCbAK44892DYxBJUerNX31"
         const val USDC_MINT = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
-        const val VAULT_USDC = "6atEYZQxh5sYXjnwS5WfVvnh6p8wUXibc2xcD2Gftfqs"
+        const val VAULT_USDC = "DDNGkb4JqVArVD5rBkMrMjEyoRu7uyvHzQjTZ1hVvSw2"
         const val GACHA_USDC = "9ZSgA3PMjeAU8K6CWzgJ8oDnhZwwSgHZu6KP3X95t7Jq"
         const val FEE_USDC = "9qsWLjBgicHNncaM1qtLb4jqj4a4NixMwvNXNmsqQyV9"
         const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"

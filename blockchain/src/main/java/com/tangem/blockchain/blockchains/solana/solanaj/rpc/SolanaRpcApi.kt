@@ -10,7 +10,6 @@ import org.p2p.solanaj.core.Transaction
 import org.p2p.solanaj.rpc.RpcApi
 import org.p2p.solanaj.rpc.RpcClient
 import org.p2p.solanaj.rpc.RpcException
-import org.p2p.solanaj.rpc.types.RecentBlockhash
 import org.p2p.solanaj.rpc.types.config.Commitment
 import org.p2p.solanaj.ws.listeners.NotificationEventListener
 
@@ -82,6 +81,26 @@ internal class SolanaRpcApi(rpcClient: RpcClient, val skipPreflight: Boolean = f
         }
 
         return client.call("getFeeForMessage", params, FeeInfo::class.java)
+    }
+
+    /**
+     * Runs [transaction] against the current bank without broadcasting it. Signatures are not verified and the
+     * node substitutes its latest blockhash, so an unsigned transaction with any blockhash is accepted.
+     */
+    fun simulateTransaction(transaction: ByteArray, commitment: Commitment): SimulatedTransaction {
+        val params = buildList {
+            add(Base64.encodeToString(transaction, Base64.NO_WRAP))
+            add(
+                mapOf(
+                    "encoding" to "base64",
+                    "sigVerify" to false,
+                    "replaceRecentBlockhash" to true,
+                    "commitment" to commitment.value,
+                ),
+            )
+        }
+
+        return client.call("simulateTransaction", params, SimulatedTransaction::class.java)
     }
 
     /**
@@ -246,10 +265,11 @@ internal class SolanaRpcApi(rpcClient: RpcClient, val skipPreflight: Boolean = f
             add(mapOf("commitment" to commitment.value))
         }
 
-        val recentBlockhash = client.call("getLatestBlockhash", params, RecentBlockhash::class.java)
+        val latestBlockhash = client.call("getLatestBlockhash", params, LatestBlockhash::class.java)
         return SolanaBlockhashInfo(
-            blockhash = recentBlockhash.value.blockhash,
-            slot = recentBlockhash.context.slot,
+            blockhash = latestBlockhash.value.blockhash,
+            slot = latestBlockhash.context.slot,
+            lastValidBlockHeight = latestBlockhash.value.lastValidBlockHeight,
         )
     }
 }

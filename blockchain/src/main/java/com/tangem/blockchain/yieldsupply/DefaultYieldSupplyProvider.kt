@@ -2,6 +2,7 @@ package com.tangem.blockchain.yieldsupply
 
 import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.Blockchain
+import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.blockchains.ethereum.EthereumUtils
 import com.tangem.blockchain.common.Token
 import com.tangem.blockchain.yieldsupply.addressfactory.YieldSupplyContractAddresses
@@ -34,7 +35,22 @@ internal object DefaultYieldSupplyProvider : YieldSupplyProvider {
 
     override fun isAtLeastV2(versionStatus: YieldModuleVersionStatus): Boolean = false
 
+    // Lending reads have no safe default: a zero address, "not suspended" or zero liquidity would be
+    // taken for a real answer, so they fail like the Ethereum provider does when it cannot read them.
+
+    override suspend fun getWrappedNative(): String = unsupported()
+
+    override suspend fun getAavePoolAddress(): String = unsupported()
+
+    override suspend fun isEntrySuspended(tokenContractAddress: String): Boolean = unsupported()
+
+    override suspend fun getVirtualUnderlyingBalance(tokenContractAddress: String, decimals: Int): BigDecimal =
+        unsupported()
+
     override suspend fun isSwapSpenderAllowed(spenderAddress: String): Boolean = false
 
     override suspend fun isSwapTargetAllowed(targetAddress: String): Boolean = false
+
+    private fun unsupported(): Nothing =
+        throw BlockchainSdkError.UnsupportedOperation("Yield supply is not supported for this blockchain")
 }

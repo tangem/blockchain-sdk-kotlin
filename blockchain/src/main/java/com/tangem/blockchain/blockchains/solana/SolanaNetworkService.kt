@@ -274,6 +274,15 @@ internal class SolanaNetworkService(
         }
     }
 
+    suspend fun simulateTransaction(transaction: ByteArray): Result<SimulatedTransaction.Value> =
+        withContext(Dispatchers.IO) {
+            try {
+                Result.Success(provider.api.simulateTransaction(transaction, Commitment.CONFIRMED).value)
+            } catch (ex: Exception) {
+                Result.Failure(Solana.Api(ex))
+            }
+        }
+
     suspend fun minimalBalanceForRentExemption(dataLength: Long): Result<Long> = withContext(Dispatchers.IO) {
         try {
             val rent = provider.api.getMinimumBalanceForRentExemption(dataLength)

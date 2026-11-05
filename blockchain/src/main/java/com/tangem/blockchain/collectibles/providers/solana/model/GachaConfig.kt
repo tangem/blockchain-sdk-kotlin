@@ -7,18 +7,17 @@ package com.tangem.blockchain.collectibles.providers.solana.model
  * copied into the SDK as a constant — see [GachaConfigParser].
  *
  * @property minFeeBps floor of Tangem's fee corridor in basis points.
- * @property isPaused on-chain `paused`; the two boolean fields are renamed to satisfy the project's naming rule.
- * @property isBuybackDelegationAllowed on-chain `allow_buyback_delegation`.
+ * @property maxFeeBps ceiling of Tangem's fee corridor in basis points.
+ * @property isPaused on-chain `paused`, renamed to satisfy the project's naming rule.
  * @property bump the bump seed of the `Config` PDA itself.
  */
 internal data class GachaConfig(
     val admin: String,
     val usdcMint: String,
-    val gachaWallet: String,
     val gachaUsdcAccount: String,
     val feeUsdcAccount: String,
     val minFeeBps: Int,
+    val maxFeeBps: Int,
     val isPaused: Boolean,
-    val isBuybackDelegationAllowed: Boolean,
     val bump: Int,
 )

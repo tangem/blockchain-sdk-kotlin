@@ -21,6 +21,7 @@ import com.tangem.blockchain.yieldsupply.YieldSupplyProvider
 import com.tangem.blockchain.yieldsupply.YieldSupplyProviderType
 import com.tangem.blockchain.yieldsupply.addressfactory.YieldSupplyContractAddressFactory
 import com.tangem.blockchain.yieldsupply.addressfactory.YieldSupplyContractAddresses
+import com.tangem.blockchain.yieldsupply.providers.ethereum.aave.AaveV3VirtualUnderlyingBalanceCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.converters.EthereumYieldSupplyStatusConverter
 import com.tangem.blockchain.yieldsupply.providers.ethereum.factory.EthereumYieldSupplyContractAddressCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.factory.EthereumYieldSupplyModuleCallData
@@ -28,7 +29,10 @@ import com.tangem.blockchain.yieldsupply.providers.ethereum.processor.EthereumYi
 import com.tangem.blockchain.yieldsupply.providers.ethereum.registry.EthereumYieldSupplyAllowedAddressCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyBalanceCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyEffectiveProtocolBalanceCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyEntrySuspendedCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyPoolCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyStatusCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyWrappedNativeCallData
 import com.tangem.common.extensions.toCompressedPublicKey
 import com.tangem.common.extensions.toHexString
 import kotlinx.coroutines.async
@@ -50,6 +54,7 @@ internal class EthereumYieldSupplyProvider(
 
     private val addressService = EthereumAddressService()
     private val moduleAddressResolver = EthereumYieldModuleAddressResolver(multiJsonRpcProvider)
+    private val implementationReader = EthereumYieldImplementationReader(multiJsonRpcProvider, contractAddressFactory)
 
     override fun isSupported(): Boolean = contractAddressFactory.isSupported()
 
@@ -294,6 +299,53 @@ internal class EthereumYieldSupplyProvider(
         -> false
     }
 
+    override suspend fun getWrappedNative(): String =
+        implementationReader.readLatestAddress(EthereumYieldSupplyWrappedNativeCallData)
+
+    override suspend fun getAavePoolAddress(): String =
+        implementationReader.readLatestAddress(EthereumYieldSupplyPoolCallData)
+
+    /**
+     * `entrySuspended` appeared in V3, and a public mapping getter cannot revert, so a revert means the module
+     * implementation predates suspension. Its slot is zero there, so nothing is suspended until the upgrade that the
+     * next owner operation performs. Any other failure is propagated.
+     */
+    override suspend fun isEntrySuspended(tokenContractAddress: String): Boolean {
+        val yieldModuleAddress = getYieldModuleAddress()
+        if (yieldModuleAddress == EthereumUtils.ZERO_ADDRESS) {
+            moduleAddressResolver.requireAbsent(
+                factoryContractAddress = getYieldSupplyContractAddresses().factoryContractAddress,
+                callDataHex = EthereumYieldSupplyModuleCallData(wallet.address).dataHex,
+            )
+            return false
+        }
+
+        return try {
+            multiJsonRpcProvider.performRequest(
+                request = EthereumJsonRpcProvider::call,
+                data = EthCallObject(
+                    to = yieldModuleAddress,
+                    data = EthereumYieldSupplyEntrySuspendedCallData(tokenContractAddress).dataHex,
+                ),
+            ).extractResult().decodeAbiBool()
+        } catch (e: BlockchainSdkError.Ethereum.ExecutionReverted) {
+            Logger.i(TAG, "Module implementation has no entry suspension: ${e.message}")
+            false
+        }
+    }
+
+    override suspend fun getVirtualUnderlyingBalance(tokenContractAddress: String, decimals: Int): BigDecimal {
+        val rawBalance = multiJsonRpcProvider.performRequest(
+            request = EthereumJsonRpcProvider::call,
+            data = EthCallObject(
+                to = getAavePoolAddress(),
+                data = AaveV3VirtualUnderlyingBalanceCallData(tokenContractAddress).dataHex,
+            ),
+        ).extractResult()
+
+        return rawBalance.decodeAbiWord().toBigDecimal().movePointLeft(decimals)
+    }
+
     override suspend fun isSwapSpenderAllowed(spenderAddress: String): Boolean {
         if (!DepsContainer.blockchainFeatureToggles.isYieldModeSwapEnabled) return false
         return isRegistryAddressAllowed(EthereumYieldSupplyAllowedAddressCallData.allowedSpenders(spenderAddress))
@@ -316,7 +368,7 @@ internal class EthereumYieldSupplyProvider(
                     data = callData.dataHex,
                 ),
             ).extractResult()
-            result.removePrefix(HEX_PREFIX).trimStart('0') == "1"
+            result.decodeAbiBool()
         }
     } catch (e: Exception) {
         Logger.e(TAG, "Failed to check registry address: ${e.message}")

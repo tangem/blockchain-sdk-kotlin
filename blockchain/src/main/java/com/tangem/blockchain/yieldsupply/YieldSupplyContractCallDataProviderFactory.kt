@@ -105,6 +105,29 @@ object YieldSupplyContractCallDataProviderFactory {
         )
 
     /**
+     * Provides call data for supplying the native coin sent with the transaction to the protocol.
+     *
+     * @return [SmartContractCallData] for `enterProtocolByOwnerWithNative()`.
+     */
+    fun getEnterWithNativeCallData(): SmartContractCallData = EthereumYieldSupplyEnterWithNativeCallData
+
+    /**
+     * Provides call data for partially withdrawing [amount] of the wrapped native position as the native coin.
+     *
+     * @param amount The amount to withdraw, in the native coin.
+     * @return [SmartContractCallData] for `withdrawNative(uint256)`.
+     */
+    fun getWithdrawNativeCallData(amount: Amount): SmartContractCallData =
+        EthereumYieldSupplyWithdrawNativeCallData(amount = amount)
+
+    /**
+     * Provides call data for withdrawing the whole wrapped native position as the native coin and deactivating it.
+     *
+     * @return [SmartContractCallData] for `withdrawAndDeactivateNative()`.
+     */
+    fun getExitNativeCallData(): SmartContractCallData = EthereumYieldSupplyExitNativeCallData
+
+    /**
      * Wraps the given call data with an upgrade-and-call transaction if the module version is outdated.
      *
      * @param versionStatus The current version status of the yield module.

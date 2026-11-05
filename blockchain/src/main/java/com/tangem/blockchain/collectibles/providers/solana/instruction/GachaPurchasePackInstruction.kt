@@ -10,7 +10,7 @@ import org.p2p.solanaj.programs.Program
 
 /**
  * `purchase_pack(amount: u64, fee_amount: u64, memo: String)` — pays for one spin from the vault, signed by the
- * session key (`hot_delegate`) alone. [feeAmount] is charged on top of [amount] into the fee treasury.
+ * session key alone. [feeAmount] is charged on top of [amount] into the fee treasury.
  *
  * The program does not deduplicate [memo]: two purchases with the same one charge the vault twice while the gacha
  * counts a single spin. Only resending the very same signed transaction is safe.
@@ -23,7 +23,7 @@ internal object GachaPurchasePackInstruction {
     /**
      * Accounts strictly in IDL order. The treasuries are the ones in the on-chain config, pinned by the program.
      *
-     * @param sessionKey user's hot key, the signer
+     * @param sessionKey user's phone key, the signer
      * @param vaultUsdc  user's USDC account
      * @param gachaUsdc  service provider's USDC account
      * @param feeUsdc    our fee USDC account

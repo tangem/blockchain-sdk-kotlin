@@ -29,6 +29,7 @@ import io.mockk.mockkStatic
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
+import java.math.BigDecimal
 
 internal class EthereumYieldSupplyProviderTest {
 
@@ -460,7 +461,7 @@ internal class EthereumYieldSupplyProviderTest {
             answer(HOSTILE_MODULE_RAW),
         )
 
-        val error = sdkErrorOf { provider.getYieldModuleAddress() }
+        val error = errorOf { provider.getYieldModuleAddress() }
 
         assertThat(error).isInstanceOf(BlockchainSdkError.Ethereum.YieldModuleAddressMismatch::class.java)
         val mismatch = requireNotNull(error) as BlockchainSdkError.Ethereum.YieldModuleAddressMismatch
@@ -537,7 +538,7 @@ internal class EthereumYieldSupplyProviderTest {
             answer(NEW_MODULE_RAW),
         )
 
-        val error = sdkErrorOf { provider.calculateYieldModuleAddress() }
+        val error = errorOf { provider.calculateYieldModuleAddress() }
 
         assertThat(error).isInstanceOf(BlockchainSdkError.Ethereum.YieldModuleAddressUnavailable::class.java)
     }
@@ -591,7 +592,7 @@ internal class EthereumYieldSupplyProviderTest {
             answer(HOSTILE_MODULE_RAW),
         )
 
-        val error = sdkErrorOf { provider.calculateYieldModuleAddress() }
+        val error = errorOf { provider.calculateYieldModuleAddress() }
 
         assertThat(error).isInstanceOf(BlockchainSdkError.Ethereum.YieldModuleAddressMismatch::class.java)
     }
@@ -605,7 +606,7 @@ internal class EthereumYieldSupplyProviderTest {
             networkProvider.performRequestOnEachHost(EthereumJsonRpcProvider::call, any<EthCallObject>())
         } returns listOf(failedAnswer("rpc down"))
 
-        val error = sdkErrorOf { provider.calculateYieldModuleAddress() }
+        val error = errorOf { provider.calculateYieldModuleAddress() }
 
         assertThat(error).isInstanceOf(BlockchainSdkError.Ethereum.YieldModuleAddressUnavailable::class.java)
     }
@@ -625,6 +626,311 @@ internal class EthereumYieldSupplyProviderTest {
         val result = provider.calculateYieldModuleAddress()
 
         assertThat(result).ignoringCase().isEqualTo(MIXED_CASE_MODULE)
+    }
+
+    // --- Lending on Aave reads ---
+
+    @Test
+    fun `getWrappedNative reads wrappedNative from the latest implementation`() = runTest {
+        givenOutdatedModule()
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0xeb6d3a11"),
+            )
+        } returns Result.Success(stringResponse(WETH_RAW))
+
+        assertThat(provider.getWrappedNative()).isEqualTo(WETH)
+        coVerify(exactly = 0) {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                match<EthCallObject> { it.to.equals(YIELD_MODULE, ignoreCase = true) },
+            )
+        }
+    }
+
+    @Test
+    fun `getAavePoolAddress reads pool from the latest implementation`() = runTest {
+        givenOutdatedModule()
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0x16f0115b"),
+            )
+        } returns Result.Success(stringResponse(POOL_RAW))
+
+        assertThat(provider.getAavePoolAddress()).isEqualTo(POOL)
+    }
+
+    @Test
+    fun `implementation reads are cached`() = runTest {
+        givenNotDeployedModule()
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0xeb6d3a11"),
+            )
+        } returns Result.Success(stringResponse(WETH_RAW))
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0x16f0115b"),
+            )
+        } returns Result.Success(stringResponse(POOL_RAW))
+
+        repeat(times = 2) {
+            assertThat(provider.getWrappedNative()).isEqualTo(WETH)
+            assertThat(provider.getAavePoolAddress()).isEqualTo(POOL)
+        }
+
+        coVerify(exactly = 1) {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0xeb6d3a11"),
+            )
+        }
+        coVerify(exactly = 1) {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0x16f0115b"),
+            )
+        }
+    }
+
+    @Test
+    fun `a failed implementation read is not cached`() = runTest {
+        givenNotDeployedModule()
+        val request = EthCallObject(to = LATEST_IMPL, data = "0xeb6d3a11")
+        coEvery { networkProvider.performRequest(EthereumJsonRpcProvider::call, request) } returns
+            Result.Failure(BlockchainSdkError.CustomError("rpc down"))
+
+        assertThat(errorOf { provider.getWrappedNative() }).isInstanceOf(BlockchainSdkError::class.java)
+
+        coEvery { networkProvider.performRequest(EthereumJsonRpcProvider::call, request) } returns
+            Result.Success(stringResponse(WETH_RAW))
+
+        assertThat(provider.getWrappedNative()).isEqualTo(WETH)
+    }
+
+    @Test
+    fun `implementation reads fail when there is no latest implementation`() = runTest {
+        every {
+            contractAddressFactory.getYieldSupplyContractAddresses()
+        } returns addresses(latestImplementationAddress = null)
+
+        val unsupported = BlockchainSdkError.UnsupportedOperation::class.java
+        assertThat(errorOf { provider.getWrappedNative() }).isInstanceOf(unsupported)
+        assertThat(errorOf { provider.getAavePoolAddress() }).isInstanceOf(unsupported)
+    }
+
+    @Test
+    fun `getWrappedNative fails on a malformed address`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns Result.Success(stringResponse("0x"))
+
+        assertThat(errorOf { provider.getWrappedNative() }).isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `getWrappedNative keeps leading zero bytes of the address`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns Result.Success(stringResponse("0x0000000000000000000000000000ab00000000000000000000000000000000ab"))
+
+        assertThat(provider.getWrappedNative()).isEqualTo("0x0000ab00000000000000000000000000000000ab")
+    }
+
+    @Test
+    fun `getWrappedNative fails when the upper 12 bytes are not zero`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns Result.Success(stringResponse("0x000000000000000000000001c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"))
+
+        assertThat(errorOf { provider.getWrappedNative() }).isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `isEntrySuspended decodes the ABI bool strictly`() = runTest {
+        givenDeployedModule()
+
+        coEvery { networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST) } returns
+            Result.Success(stringResponse(ABI_TRUE))
+        assertThat(provider.isEntrySuspended(WETH)).isTrue()
+
+        coEvery { networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST) } returns
+            Result.Success(stringResponse(ZERO_PADDED_32))
+        assertThat(provider.isEntrySuspended(WETH)).isFalse()
+
+        coEvery { networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST) } returns
+            Result.Success(stringResponse("0x0000000000000000000000000000000000000000000000000000000000000011"))
+        assertThat(errorOf { provider.isEntrySuspended(WETH) }).isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `isEntrySuspended propagates an RPC failure`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns Result.Failure(BlockchainSdkError.CustomError("rpc down"))
+
+        assertThat(errorOf { provider.isEntrySuspended(WETH) }).isInstanceOf(BlockchainSdkError::class.java)
+    }
+
+    @Test
+    fun `isEntrySuspended is false when the module is not deployed`() = runTest {
+        givenNotDeployedModule()
+
+        assertThat(provider.isEntrySuspended(WETH)).isFalse()
+        coVerify(exactly = 0) {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        }
+    }
+
+    @Test
+    fun `isEntrySuspended is false when the latest implementation has no entry suspension`() = runTest {
+        // V3 toggle off: V2 is the latest implementation, so the module is up to date but has no getter
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST)
+        } returns Result.Success(revertResponse())
+
+        assertThat(provider.isEntrySuspended(WETH)).isFalse()
+    }
+
+    @Test
+    fun `isEntrySuspended fails when the module lookup fails without a cached module`() = runTest {
+        every {
+            contractAddressFactory.getYieldSupplyContractAddresses()
+        } returns addresses(latestImplementationAddress = LATEST_IMPL)
+        coEvery { blockchainDataStorage.getOrNull(any()) } returns null
+        coEvery {
+            networkProvider.performRequestOnEachHost(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns listOf(failedAnswer("rpc down"), failedAnswer("rpc down"))
+
+        val error = errorOf { provider.isEntrySuspended(WETH) }
+
+        assertThat(error).isInstanceOf(BlockchainSdkError.Ethereum.YieldModuleAddressUnavailable::class.java)
+    }
+
+    @Test
+    fun `isEntrySuspended fails when one provider reports a module the others do not confirm`() = runTest {
+        every {
+            contractAddressFactory.getYieldSupplyContractAddresses()
+        } returns addresses(latestImplementationAddress = LATEST_IMPL)
+        coEvery { blockchainDataStorage.getOrNull(any()) } returns null
+        coEvery {
+            networkProvider.performRequestOnEachHost(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns listOf(answer(ZERO_PADDED_32), answer(NEW_MODULE_RAW), failedAnswer("rpc down"))
+
+        val error = errorOf { provider.isEntrySuspended(WETH) }
+
+        assertThat(error).isInstanceOf(BlockchainSdkError.Ethereum.YieldModuleAddressUnavailable::class.java)
+    }
+
+    @Test
+    fun `isEntrySuspended rejects a signed ABI word`() = runTest {
+        givenDeployedModule()
+        coEvery { networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST) } returns
+            Result.Success(stringResponse("0x+" + "0".repeat(63)))
+
+        assertThat(errorOf { provider.isEntrySuspended(WETH) }).isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `isEntrySuspended is false when an outdated module has no entry suspension`() = runTest {
+        givenOutdatedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST)
+        } returns Result.Success(revertResponse())
+
+        assertThat(provider.isEntrySuspended(WETH)).isFalse()
+    }
+
+    @Test
+    fun `isEntrySuspended reads an outdated module that has entry suspension`() = runTest {
+        givenOutdatedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST)
+        } returns Result.Success(stringResponse(ABI_TRUE))
+
+        assertThat(provider.isEntrySuspended(WETH)).isTrue()
+    }
+
+    @Test
+    fun `isEntrySuspended propagates an RPC failure of an outdated module`() = runTest {
+        givenOutdatedModule()
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, ENTRY_SUSPENDED_REQUEST)
+        } returns Result.Failure(BlockchainSdkError.CustomError("rpc down"))
+
+        assertThat(errorOf { provider.isEntrySuspended(WETH) }).isInstanceOf(BlockchainSdkError::class.java)
+    }
+
+    @Test
+    fun `getVirtualUnderlyingBalance reads the pool from the implementation and the balance from the pool`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0x16f0115b"),
+            )
+        } returns Result.Success(stringResponse(POOL_RAW))
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(
+                    to = POOL,
+                    data = "0x6fb07f96000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+                ),
+            )
+        } returns Result.Success(
+            // 1.5 * 10^18
+            stringResponse("0x00000000000000000000000000000000000000000000000014d1120d7b160000"),
+        )
+
+        val balance = provider.getVirtualUnderlyingBalance(tokenContractAddress = WETH, decimals = 18)
+
+        assertThat(balance).isEqualToIgnoringScale(BigDecimal("1.5"))
+    }
+
+    @Test
+    fun `getVirtualUnderlyingBalance rejects a signed balance`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0x16f0115b"),
+            )
+        } returns Result.Success(stringResponse(POOL_RAW))
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, match<EthCallObject> { it.to == POOL })
+        } returns Result.Success(stringResponse("0x-" + "1".repeat(63)))
+
+        val error = errorOf { provider.getVirtualUnderlyingBalance(tokenContractAddress = WETH, decimals = 18) }
+
+        assertThat(error).isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `getVirtualUnderlyingBalance fails on a malformed balance`() = runTest {
+        givenDeployedModule()
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                EthCallObject(to = LATEST_IMPL, data = "0x16f0115b"),
+            )
+        } returns Result.Success(stringResponse(POOL_RAW))
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::call, match<EthCallObject> { it.to == POOL })
+        } returns Result.Success(stringResponse("0x"))
+
+        val error = errorOf { provider.getVirtualUnderlyingBalance(tokenContractAddress = WETH, decimals = 18) }
+
+        assertThat(error).isInstanceOf(IllegalStateException::class.java)
     }
 
     // --- isSwapSpenderAllowed / isSwapTargetAllowed (strict ABI bool decoding) ---
@@ -727,10 +1033,10 @@ internal class EthereumYieldSupplyProviderTest {
         result = result,
     )
 
-    private suspend fun sdkErrorOf(block: suspend () -> String): BlockchainSdkError? = try {
+    private suspend fun errorOf(block: suspend () -> Any?): Throwable? = try {
         block()
         null
-    } catch (e: BlockchainSdkError) {
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
         e
     }
 
@@ -755,6 +1061,57 @@ internal class EthereumYieldSupplyProviderTest {
         if (factoryAddress != null) parts += "\"factoryAddress\":\"$factoryAddress\""
         return "{${parts.joinToString(",")}}"
     }
+
+    private fun givenDeployedModule() {
+        every {
+            contractAddressFactory.getYieldSupplyContractAddresses()
+        } returns addresses(latestImplementationAddress = LATEST_IMPL)
+        coEvery {
+            blockchainDataStorage.getOrNull(any())
+        } returns yieldSupplyModuleJson(yieldContractAddress = YIELD_MODULE, implementationAddress = LATEST_IMPL)
+    }
+
+    private fun givenNotDeployedModule() {
+        every {
+            contractAddressFactory.getYieldSupplyContractAddresses()
+        } returns addresses(latestImplementationAddress = LATEST_IMPL)
+        coEvery { blockchainDataStorage.getOrNull(any()) } returns null
+        coEvery {
+            networkProvider.performRequestOnEachHost(EthereumJsonRpcProvider::call, any<EthCallObject>())
+        } returns listOf(answer(ZERO_PADDED_32))
+    }
+
+    /** A module on an older implementation whose own factory authorizes the latest one. */
+    private fun givenOutdatedModule() {
+        every {
+            contractAddressFactory.getYieldSupplyContractAddresses()
+        } returns addresses(latestImplementationAddress = LATEST_IMPL)
+        coEvery {
+            blockchainDataStorage.getOrNull(any())
+        } returns yieldSupplyModuleJson(yieldContractAddress = YIELD_MODULE, implementationAddress = OUTDATED_IMPL)
+        coEvery {
+            networkProvider.performRequest(EthereumJsonRpcProvider::getStorageAt, any<EthGetStorageAtData>())
+        } returns Result.Success(stringResponse(OUTDATED_IMPL_RAW))
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                match<EthCallObject> { it.to.equals(YIELD_MODULE, ignoreCase = true) },
+            )
+        } returns Result.Success(stringResponse(FACTORY_RAW))
+        coEvery {
+            networkProvider.performRequest(
+                EthereumJsonRpcProvider::call,
+                match<EthCallObject> { it.to.equals(FACTORY, ignoreCase = true) },
+            )
+        } returns Result.Success(stringResponse(LATEST_IMPL_RAW))
+    }
+
+    private fun revertResponse(): JsonRPCResponse = JsonRPCResponse(
+        id = "1",
+        jsonRpc = "2.0",
+        result = null,
+        error = JsonRPCResponse.Error(code = 3, message = "execution reverted"),
+    )
 
     private fun stringResponse(value: String): JsonRPCResponse = JsonRPCResponse(
         id = "1",
@@ -802,5 +1159,19 @@ internal class EthereumYieldSupplyProviderTest {
             "0x0000000000000000000000006666666666666666666666666666666666666666"
         const val ZERO_PADDED_32 =
             "0x0000000000000000000000000000000000000000000000000000000000000000"
+        const val ABI_TRUE =
+            "0x0000000000000000000000000000000000000000000000000000000000000001"
+
+        const val WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+        const val WETH_RAW =
+            "0x000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+        const val POOL = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
+        const val POOL_RAW =
+            "0x00000000000000000000000087870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
+
+        val ENTRY_SUSPENDED_REQUEST = EthCallObject(
+            to = YIELD_MODULE,
+            data = "0x729b4fc8000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+        )
     }
 }

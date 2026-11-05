@@ -16,8 +16,8 @@ import org.p2p.solanaj.core.PublicKey
 
 /**
  * The expected addresses were derived by a separate implementation of `findProgramAddress`, not by the code under
- * test, and that implementation was checked against two values known from elsewhere: the config address in
- * [GachaVaultProgram] and the live devnet vault of [COLD_OWNER], `aBRHcE97NY1MjVqGbc2LX2cApfPg9r5h5T1KNZS93oA`.
+ * test. That implementation reproduces the previous deployment's config and vault addresses, and this one's config
+ * address published in the program README.
  *
  * The network mock answers for the config address only. Reading any other account is left unstubbed on purpose, so
  * a derivation that drifts to the wrong account fails the test instead of being served the config anyway.
@@ -57,7 +57,7 @@ internal class SolanaCollectiblesVaultProviderTest {
         }
 
     private fun createProvider(networkService: SolanaNetworkService) = SolanaCollectiblesVaultProvider(
-        coldOwner = PublicKey(COLD_OWNER),
+        owner = PublicKey(OWNER),
         multiNetworkProvider = MultiNetworkProvider(
             providers = listOf(networkService),
             blockchain = Blockchain.SolanaTestnet,
@@ -87,14 +87,14 @@ internal class SolanaCollectiblesVaultProviderTest {
     )
 
     private companion object {
-        const val COLD_OWNER = "CfzgiAsor8k46oAr1zLybapCbAK44892DYxBJUerNX31"
-        const val CONFIG_ADDRESS = "53EDbBLB1sQuVv6aH7us9TQ7XSGXFijPmPdAGNcY8Y1d"
+        const val OWNER = "CfzgiAsor8k46oAr1zLybapCbAK44892DYxBJUerNX31"
+        const val CONFIG_ADDRESS = "2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt"
         const val USDC_MINT = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
-        const val VAULT_USDC = "6atEYZQxh5sYXjnwS5WfVvnh6p8wUXibc2xcD2Gftfqs"
+        const val VAULT_USDC = "DDNGkb4JqVArVD5rBkMrMjEyoRu7uyvHzQjTZ1hVvSw2"
 
         /** The real devnet `Config` account, the same bytes [GachaConfigParserTest] parses. */
         const val CONFIG_DATA = "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZOkoOVUJZf/U1krKr0bUXfcxjltP" +
-            "V8kMSH1gYl2Cm4N7hqQIUEd4g/rZZ93XJGmfY1Im7dYaVhpfB0GPFwNaf39/LRy7KpYTz3xzEH7Z5ZuyXLdQy82fbyK8F4zf" +
-            "pFdYmoNiez2h0gaidjS66O7bgD1GanQ/NMIfiiDM0v1mCX+YZAAAAQH/9AE="
+            "V8kMSH1gYl2Cm4N7fy0cuyqWE898cxB+2eWbsly3UMvNn28ivBeM36RXWJqDYns9odIGonY0uuju24A9Rmp0PzTCH4ogzNL9" +
+            "Zgl/mGQA9AEA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     }
 }

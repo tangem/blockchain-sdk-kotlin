@@ -2,6 +2,8 @@ package com.tangem.blockchain.blockchains.solana
 
 import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.extensions.Result
+import org.p2p.solanaj.utils.ShortvecEncoding
+import java.io.ByteArrayOutputStream
 
 object SolanaTransactionHelper {
 
@@ -11,6 +13,11 @@ object SolanaTransactionHelper {
     private val SYSTEM_PROGRAM_KEY = ByteArray(SolanaMessageFormat.PUBLIC_KEY_LENGTH)
     private val ADVANCE_NONCE_ACCOUNT_DISCRIMINATOR = byteArrayOf(0x04, 0x00, 0x00, 0x00)
 
+    /** The gasless service accepts messages up to 963 bytes; the fee payer key it needs takes 32 of them. */
+    const val MAX_GASLESS_MESSAGE_SIZE = 931
+
+    private const val MAX_ACCOUNT_INDEX = 0xFF
+
     /**
      * Returns the serialized message of a compiled transaction — the exact bytes that are signed.
      *
@@ -18,6 +25,97 @@ object SolanaTransactionHelper {
      * this strips the leading signature array and returns the remaining message untouched.
      */
     fun extractMessage(transaction: ByteArray): ByteArray = parse(transaction).message
+
+    /**
+     * Rewrites a provider-built [transaction] so that [feePayer] pays the fee: the key goes to account index 0
+     * (Solana takes the first signer as fee payer), every instruction account index shifts by one, the blockhash
+     * becomes [recentBlockhash], and the wire gets one more zero signature slot. All slots come back zeroed: the
+     * rewrite changes the message, so any signature made over the old one would be invalid.
+     *
+     * Fails instead of rewriting when the transaction is already signed, already names [feePayer], is not
+     * legacy/v0, or its message exceeds [MAX_GASLESS_MESSAGE_SIZE].
+     */
+    fun prependFeePayer(transaction: ByteArray, feePayer: ByteArray, recentBlockhash: ByteArray): Result<ByteArray> {
+        return try {
+            require(feePayer.size == SolanaMessageFormat.PUBLIC_KEY_LENGTH) { "Fee payer must be 32 bytes" }
+            require(recentBlockhash.size == SolanaMessageFormat.PUBLIC_KEY_LENGTH) { "Blockhash must be 32 bytes" }
+
+            val parsed = parse(transaction)
+            if (parsed.signatures.any { slot -> slot.any { it != 0.toByte() } }) {
+                throw BlockchainSdkError.Solana.GaslessTransactionAlreadySigned
+            }
+            if (parsed.message.size > MAX_GASLESS_MESSAGE_SIZE) throw BlockchainSdkError.Solana.GaslessMessageTooLarge
+
+            val rewritten = rewriteMessageWithFeePayer(parsed.message, feePayer, recentBlockhash)
+            val wire = ShortvecEncoding.encodeLength(rewritten.requiredSignatures) +
+                ByteArray(rewritten.requiredSignatures * SIGNATURE_LENGTH) +
+                rewritten.message
+            Result.Success(wire)
+        } catch (e: BlockchainSdkError) {
+            Result.Failure(e)
+        } catch (e: Exception) {
+            Result.Failure(BlockchainSdkError.CustomError("Failed to prepend Solana fee payer: ${e.message}"))
+        }
+    }
+
+    private fun rewriteMessageWithFeePayer(
+        message: ByteArray,
+        feePayer: ByteArray,
+        recentBlockhash: ByteArray,
+    ): RewrittenMessage {
+        val reader = ShortVecReader(message)
+        val out = ByteArrayOutputStream()
+
+        val isVersioned = reader.peekU8() and SolanaMessageFormat.HIGH_BIT != 0
+        if (isVersioned) {
+            val prefix = reader.readU8()
+            if (prefix and SolanaMessageFormat.HIGH_BIT.inv() != SolanaMessageFormat.SUPPORTED_VERSION) {
+                throw BlockchainSdkError.Solana.UnsupportedMessageVersion
+            }
+            out.write(prefix)
+        }
+
+        // The fee payer is a writable signer, so it joins the first (writable-signer) group; readonly counts stay.
+        val requiredSignatures = reader.readU8() + 1
+        out.write(requiredSignatures)
+        out.write(reader.readU8())
+        out.write(reader.readU8())
+
+        val accountCount = reader.readShortVec()
+        val accounts = List(accountCount) { reader.readBytes(SolanaMessageFormat.PUBLIC_KEY_LENGTH) }
+        if (accounts.any { it.contentEquals(feePayer) }) throw BlockchainSdkError.Solana.GaslessFeePayerAlreadyPresent
+        out.write(ShortvecEncoding.encodeLength(accountCount + 1))
+        out.write(feePayer)
+        accounts.forEach(out::write)
+
+        reader.skip(SolanaMessageFormat.PUBLIC_KEY_LENGTH)
+        out.write(recentBlockhash)
+
+        val instructionCount = reader.readShortVec()
+        out.write(ShortvecEncoding.encodeLength(instructionCount))
+        repeat(instructionCount) {
+            out.write(shiftAccountIndex(reader.readU8()))
+            val accountIndexCount = reader.readShortVec()
+            out.write(ShortvecEncoding.encodeLength(accountIndexCount))
+            repeat(accountIndexCount) { out.write(shiftAccountIndex(reader.readU8())) }
+            val dataLength = reader.readShortVec()
+            out.write(ShortvecEncoding.encodeLength(dataLength))
+            out.write(reader.readBytes(dataLength))
+        }
+
+        // v0 lookup tables are addressed by their own indexes, not by account position — copied untouched.
+        if (isVersioned) out.write(reader.remaining())
+        require(reader.isAtEnd()) { "Trailing bytes after Solana message" }
+
+        return RewrittenMessage(message = out.toByteArray(), requiredSignatures = requiredSignatures)
+    }
+
+    private fun shiftAccountIndex(index: Int): Int {
+        require(index < MAX_ACCOUNT_INDEX) { "Account index $index cannot be shifted past 255" }
+        return index + 1
+    }
+
+    private class RewrittenMessage(val message: ByteArray, val requiredSignatures: Int)
 
     /**
      * Splices [signature] into the signature slot of a compiled [transaction] that belongs to [signerPublicKey],
@@ -41,9 +139,8 @@ object SolanaTransactionHelper {
 
         return try {
             val parsed = parse(transaction)
-            val signerKeys = readSignerPublicKeys(parsed.message, maxSigners = parsed.signatures.size)
-            val index = signerKeys.indexOfFirst { it.contentEquals(signerPublicKey) }
-            if (index !in parsed.signatures.indices) {
+            val index = findSignerSlot(parsed, signerPublicKey)
+            if (index == null) {
                 Result.Failure(BlockchainSdkError.Solana.SignerPublicKeyNotFound)
             } else {
                 val signedTransaction = transaction.copyOf().also { result ->
@@ -92,6 +189,27 @@ object SolanaTransactionHelper {
             Result.Failure(BlockchainSdkError.CustomError("Failed to replace Solana recent blockhash: ${e.message}"))
         }
     }
+
+    /**
+     * Whether [signerPublicKey] owns a signature slot in [transaction], i.e. whether [putSignature] would accept it.
+     * Returns `false` for a malformed transaction. Never throws.
+     */
+    fun isRequiredSigner(transaction: ByteArray, signerPublicKey: ByteArray): Boolean = runCatching {
+        findSignerSlot(parse(transaction), signerPublicKey) != null
+    }.getOrDefault(false)
+
+    /**
+     * Number of required signers declared by the message of a compiled [transaction]. Returns 0 for a malformed
+     * transaction. Never throws.
+     */
+    fun requiredSignerCount(transaction: ByteArray): Int = runCatching {
+        readSignerPublicKeys(parse(transaction).message, maxSigners = Int.MAX_VALUE).size
+    }.getOrDefault(0)
+
+    private fun findSignerSlot(parsed: ParsedTransaction, signerPublicKey: ByteArray): Int? =
+        readSignerPublicKeys(parsed.message, maxSigners = parsed.signatures.size)
+            .indexOfFirst { it.contentEquals(signerPublicKey) }
+            .takeIf { it in parsed.signatures.indices }
 
     @Deprecated(
         message = "Rebuilding the transaction from the returned message drops every other signature slot and " +
