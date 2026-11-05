@@ -2,16 +2,22 @@ package com.tangem.blockchain.blockchains.ethereum.network
 
 import com.google.common.truth.Truth.assertThat
 import com.tangem.blockchain.common.Amount
+import com.tangem.blockchain.common.AmountType
+import com.tangem.blockchain.common.BlockchainFeatureToggles
+import com.tangem.blockchain.common.BlockchainSdkConfig
 import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.common.JsonRPCResponse
 import com.tangem.blockchain.common.Token
+import com.tangem.blockchain.common.di.DepsContainer
 import com.tangem.blockchain.extensions.Result
 import com.tangem.blockchain.network.MultiNetworkProvider
 import com.tangem.blockchain.yieldsupply.YieldSupplyProvider
 import com.tangem.blockchain.yieldsupply.providers.YieldSupplyStatus
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.Before
 import org.junit.Test
 import java.math.BigDecimal
 
@@ -24,6 +30,11 @@ internal class EthereumLikeNetworkServiceTest {
         multiJsonRpcProvider = multiJsonRpcProvider,
         yieldSupplyProvider = yieldSupplyProvider,
     )
+
+    @Before
+    fun setUp() {
+        initToggles(isYieldBalanceSeparated = false)
+    }
 
     @Test
     fun `getTokensBalance falls back to the plain balance when providers disagree on the yield module`() = runTest {
@@ -57,6 +68,34 @@ internal class EthereumLikeNetworkServiceTest {
 
         assertThat(result).isInstanceOf(Result.Success::class.java)
         assertThat((result as Result.Success).data.map { it.value }).containsExactly(YIELD_BALANCE)
+    }
+
+    @Test
+    fun `getTokensBalance returns the plain balance without yield calls when yield balance is separated`() = runTest {
+        initToggles(isYieldBalanceSeparated = true)
+        coEvery { yieldSupplyProvider.isSupported() } returns true
+        coEvery { yieldSupplyProvider.getYieldModuleAddress() } returns MODULE
+        coEvery { yieldSupplyProvider.getYieldSupplyStatus(any()) } returns YieldSupplyStatus(
+            isInitialized = true,
+            isActive = true,
+            maxNetworkFee = BigDecimal.ZERO,
+        )
+        coEvery { yieldSupplyProvider.getBalance(any(), any()) } returns Amount(
+            token = FIRST_TOKEN,
+            value = YIELD_BALANCE,
+        )
+        stubPlainTokenBalance()
+
+        val result = service.getTokensBalance(ADDRESS, setOf(FIRST_TOKEN))
+
+        val amount = (result as Result.Success).data.single()
+        assertThat(amount.value).isEqualTo(ONE_TOKEN)
+        assertThat(amount.type).isEqualTo(AmountType.Token(FIRST_TOKEN))
+        coVerify(exactly = 0) {
+            yieldSupplyProvider.getYieldModuleAddress()
+            yieldSupplyProvider.getYieldSupplyStatus(any())
+            yieldSupplyProvider.getBalance(any(), any())
+        }
     }
 
     @Test
@@ -132,6 +171,16 @@ internal class EthereumLikeNetworkServiceTest {
         "gasUsed" to "0x5208",
         "effectiveGasPrice" to "0x3b9aca00",
     )
+
+    private fun initToggles(isYieldBalanceSeparated: Boolean) {
+        DepsContainer.onInit(
+            config = mockk<BlockchainSdkConfig>(relaxed = true),
+            featureToggles = BlockchainFeatureToggles(
+                isYieldSupplyEnabled = true,
+                isYieldBalanceSeparated = isYieldBalanceSeparated,
+            ),
+        )
+    }
 
     private fun stubPlainTokenBalance() {
         coEvery {
