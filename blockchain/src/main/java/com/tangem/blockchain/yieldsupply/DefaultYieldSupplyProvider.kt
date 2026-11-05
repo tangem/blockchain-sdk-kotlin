@@ -33,6 +33,8 @@ internal object DefaultYieldSupplyProvider : YieldSupplyProvider {
 
     override suspend fun checkModuleVersionStatus(): YieldModuleVersionStatus = YieldModuleVersionStatus.NotDeployed
 
+    override fun isAtLeastV2(versionStatus: YieldModuleVersionStatus): Boolean = false
+
     // Lending reads have no safe default: a zero address, "not suspended" or zero liquidity would be
     // taken for a real answer, so they fail like the Ethereum provider does when it cannot read them.
 
