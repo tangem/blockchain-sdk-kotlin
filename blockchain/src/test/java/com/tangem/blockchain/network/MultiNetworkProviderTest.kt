@@ -87,6 +87,26 @@ internal class MultiNetworkProviderTest {
         assertThat(multiProvider.currentProvider).isSameInstanceAs(providerBeforeCall)
     }
 
+    @Test
+    fun `performRequest stops on an invalid opcode instead of trying the next provider`() = runTest {
+        val invalidOpcode = JsonRPCResponse(
+            id = "1",
+            jsonRpc = "2.0",
+            result = null,
+            error = JsonRPCResponse.Error(code = -32000, message = "invalid opcode: INVALID"),
+        )
+        coEvery { firstProvider.call(any()) } returns Result.Success(invalidOpcode)
+        coEvery { secondProvider.call(any()) } returns Result.Success(invalidOpcode)
+        coEvery { thirdProvider.call(any()) } returns Result.Success(invalidOpcode)
+
+        val result = multiProvider.performRequest(EthereumJsonRpcProvider::call, CALL_OBJECT)
+
+        assertThat((result as Result.Success).data).isSameInstanceAs(invalidOpcode)
+        coVerify(exactly = 1) { firstProvider.call(CALL_OBJECT) }
+        coVerify(exactly = 0) { secondProvider.call(any()) }
+        coVerify(exactly = 0) { thirdProvider.call(any()) }
+    }
+
     private fun provider(url: String) = mockk<EthereumJsonRpcProvider>(relaxed = true) {
         every { baseUrl } returns url
     }
