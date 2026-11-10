@@ -10,20 +10,28 @@ import com.tangem.blockchain.extensions.Result
  * Implemented by [com.tangem.blockchain.blockchains.solana.SolanaWalletManager]; the app reaches it by casting.
  */
 interface SolanaGaslessTransactionSigner {
+    /**
+     * [instructionRules] — which rents the fee payer pays and which instructions refuse gasless (see
+     * [SolanaGaslessInstructionRule]); the backend must accept every sponsored rent.
+     */
     suspend fun signGaslessTransaction(
         transactionData: TransactionData,
         feePayer: String,
         signer: TransactionSigner,
+        instructionRules: List<SolanaGaslessInstructionRule>,
     ): Result<SolanaGaslessSignedTransaction>
 
     /**
      * Dry-runs the transaction [signGaslessTransaction] would sign, before any signature: the backend simulates
      * the same bytes and refuses what fails, e.g. an account the wallet must fund the rent of but cannot.
      * A [Result.Failure] means the simulation itself could not run, not that the transaction fails.
+     *
+     * [instructionRules] — the same rules [signGaslessTransaction] gets, so the same bytes are simulated.
      */
     suspend fun simulateGaslessTransaction(
         transactionData: TransactionData,
         feePayer: String,
+        instructionRules: List<SolanaGaslessInstructionRule>,
     ): Result<SolanaGaslessSimulation>
 }
 

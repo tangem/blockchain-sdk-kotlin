@@ -8,6 +8,7 @@ import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTErrorMapper
 import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTTransferBuilder
 import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTTransferExtras
 import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTTransferRoute
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessInstructionRule
 import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSignedTransaction
 import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSimulation
 import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSigning
@@ -452,6 +453,7 @@ class SolanaWalletManager internal constructor(
         transactionData: TransactionData,
         feePayer: String,
         signer: TransactionSigner,
+        instructionRules: List<SolanaGaslessInstructionRule>,
     ): Result<SolanaGaslessSignedTransaction> {
         val transaction = transactionData.gaslessBytes().successOr { return it }
         val blockhashInfo = multiNetworkProvider.performRequest { getLatestBlockhashInfo() }.successOr { return it }
@@ -460,19 +462,26 @@ class SolanaWalletManager internal constructor(
             feePayer = feePayer,
             blockhashInfo = blockhashInfo,
             signer = signer,
+            instructionRules = instructionRules,
         )
     }
 
     override suspend fun simulateGaslessTransaction(
         transactionData: TransactionData,
         feePayer: String,
+        instructionRules: List<SolanaGaslessInstructionRule>,
     ): Result<SolanaGaslessSimulation> {
         val transaction = transactionData.gaslessBytes().successOr { return it }
         val feePayerKey = feePayer.decodeBase58()
             ?: return Result.Failure(BlockchainSdkError.CustomError("Fee payer is not base58"))
         // The node substitutes its latest blockhash, so the rewrite needs none of its own
         val rewritten = when (
-            val result = SolanaTransactionHelper.prependFeePayer(transaction, feePayerKey, ByteArray(BLOCKHASH_LENGTH))
+            val result = gaslessSigning.sponsor(
+                transaction = transaction,
+                feePayer = feePayerKey,
+                blockhash = ByteArray(BLOCKHASH_LENGTH),
+                instructionRules = instructionRules,
+            )
         ) {
             is Result.Success -> result.data
             // Signing would refuse the same bytes, so this is the transaction's verdict, not a failure to simulate

@@ -1,10 +1,13 @@
 package com.tangem.blockchain.blockchains.solana
 
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessInstructionRule
+import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgram
 import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.extensions.Result
 import org.p2p.solanaj.utils.ShortvecEncoding
 import java.io.ByteArrayOutputStream
 
+@Suppress("LargeClass")
 object SolanaTransactionHelper {
 
     private const val SIGNATURE_LENGTH = 64
@@ -17,6 +20,12 @@ object SolanaTransactionHelper {
     const val MAX_GASLESS_MESSAGE_SIZE = 931
 
     private const val MAX_ACCOUNT_INDEX = 0xFF
+
+    private val TOKEN_PROGRAM_KEY = SolanaTokenProgram.ID.TOKEN.value.toByteArray()
+    private val TOKEN_2022_PROGRAM_KEY = SolanaTokenProgram.ID.TOKEN_2022.value.toByteArray()
+    private const val TOKEN_CLOSE_ACCOUNT = 9
+    private const val TOKEN_BATCH = 255
+    private const val FEE_PAYER_INDEX = 0
 
     /**
      * Returns the serialized message of a compiled transaction — the exact bytes that are signed.
@@ -109,6 +118,159 @@ object SolanaTransactionHelper {
 
         return RewrittenMessage(message = out.toByteArray(), requiredSignatures = requiredSignatures)
     }
+
+    /**
+     * Applies [rules] to the top-level instructions of a [transaction] already rewritten by [prependFeePayer] (fee
+     * payer at index 0), in order; see [SolanaGaslessInstructionRule.Effect] for what each effect does. A
+     * [SolanaGaslessInstructionRule.Effect.SponsoredRent] that does not qualify leaves the wallet paying, so the
+     * instruction is copied verbatim. A temporary account closed in the same transaction would refund the sponsor's
+     * rent to the user, so any top-level Token/Token-2022 `CloseAccount` or `Batch` (p-token, which may wrap a close)
+     * that references the new account in any slot blocks the sponsorship. A close made by a program through CPI is
+     * not seen, so the backend's simulation is the guard against a refunded rent.
+     * Returns the input unchanged when nothing matches. Never throws.
+     */
+    internal fun applyGaslessInstructionRules(
+        transaction: ByteArray,
+        walletPublicKey: ByteArray,
+        rules: List<SolanaGaslessInstructionRule>,
+    ): Result<ByteArray> {
+        if (rules.isEmpty()) return Result.Success(transaction)
+        return try {
+            val parsed = parse(transaction)
+            val layout = readInstructions(parsed.message, messageOffset = transaction.size - parsed.message.size)
+            val walletIndex = layout.staticKeys.indexOfFirst { it.contentEquals(walletPublicKey) }
+
+            val possiblyClosedAccounts = layout.instructions
+                .filter { layout.programId(it).isTokenProgram() && it.mayCloseAccount() }
+                .flatMap { it.accountIndexes.asList() }
+                .toSet()
+            val sponsoredOwners = mutableSetOf<Int>()
+
+            val patched = transaction.copyOf()
+            layout.instructions.forEach { ix ->
+                val programId = layout.programId(ix) ?: return@forEach
+                when (val effect = rules.firstOrNull { it.matches(programId, ix.data) }?.effect) {
+                    SolanaGaslessInstructionRule.Effect.ExcludedFromGasless ->
+                        throw BlockchainSdkError.Solana.GaslessInstructionExcluded
+                    is SolanaGaslessInstructionRule.Effect.SponsoredRent -> {
+                        val created = ix.sponsoredAccount(
+                            effect = effect,
+                            staticKeys = layout.staticKeys,
+                            walletIndex = walletIndex,
+                            sponsoredOwners = sponsoredOwners,
+                            possiblyClosedAccounts = possiblyClosedAccounts,
+                        ) ?: return@forEach
+                        patched[ix.accountIndexesOffset + effect.payerSlot] = FEE_PAYER_INDEX.toByte()
+                        if (effect.canOwnSponsoredAccounts) sponsoredOwners += created
+                    }
+                    null -> Unit
+                }
+            }
+            Result.Success(patched)
+        } catch (e: BlockchainSdkError) {
+            Result.Failure(e)
+        } catch (e: Exception) {
+            Result.Failure(BlockchainSdkError.CustomError("Failed to apply Solana gasless rules: ${e.message}"))
+        }
+    }
+
+    /** The account whose rent the sponsor may pay under [effect], or null when the wallet keeps paying. */
+    private fun CompiledInstruction.sponsoredAccount(
+        effect: SolanaGaslessInstructionRule.Effect.SponsoredRent,
+        staticKeys: List<ByteArray>,
+        walletIndex: Int,
+        sponsoredOwners: Set<Int>,
+        possiblyClosedAccounts: Set<Int>,
+    ): Int? {
+        val payer = accountIndexes.getOrNull(effect.payerSlot)
+        val owner = accountIndexes.getOrNull(effect.ownerSlot)
+        val created = accountIndexes.getOrNull(effect.createdAccountSlot)
+        val isSponsored = walletIndex >= 0 && payer == walletIndex &&
+            (owner == walletIndex || owner in sponsoredOwners) &&
+            created != null && created !in possiblyClosedAccounts &&
+            hasProgramAt(effect.systemProgramSlot, staticKeys) { it.contentEquals(SYSTEM_PROGRAM_KEY) } &&
+            hasProgramAt(effect.tokenProgramSlot, staticKeys) { it.isTokenProgram() }
+        return created.takeIf { isSponsored }
+    }
+
+    /**
+     * True when [slot] is unset or its static key passes [isExpected]. Aggregators such as Jupiter load the program
+     * accounts of an ATA instruction from an address lookup table, which this helper cannot resolve offline, so such
+     * a slot is accepted unverified and left to the gasless service.
+     */
+    private fun CompiledInstruction.hasProgramAt(
+        slot: Int?,
+        staticKeys: List<ByteArray>,
+        isExpected: (ByteArray) -> Boolean,
+    ): Boolean {
+        if (slot == null) return true
+        val index = accountIndexes.getOrNull(slot) ?: return false
+        val key = staticKeys.getOrNull(index) ?: return true
+        return isExpected(key)
+    }
+
+    /** A program id never comes from an address lookup table, so one outside the static keys matches no rule. */
+    private fun InstructionLayout.programId(ix: CompiledInstruction): ByteArray? =
+        staticKeys.getOrNull(ix.programIdIndex)
+
+    private fun ByteArray?.isTokenProgram(): Boolean =
+        this != null && (contentEquals(TOKEN_PROGRAM_KEY) || contentEquals(TOKEN_2022_PROGRAM_KEY))
+
+    private fun CompiledInstruction.mayCloseAccount(): Boolean {
+        val discriminator = data.firstOrNull()?.toInt()?.and(SolanaMessageFormat.BYTE_MASK) ?: return false
+        return discriminator == TOKEN_CLOSE_ACCOUNT || discriminator == TOKEN_BATCH
+    }
+
+    private fun readInstructions(message: ByteArray, messageOffset: Int): InstructionLayout {
+        val reader = ShortVecReader(message)
+
+        val isVersioned = reader.peekU8() and SolanaMessageFormat.HIGH_BIT != 0
+        if (isVersioned) {
+            val version = reader.readU8() and SolanaMessageFormat.HIGH_BIT.inv()
+            if (version != SolanaMessageFormat.SUPPORTED_VERSION) {
+                throw BlockchainSdkError.Solana.UnsupportedMessageVersion
+            }
+        }
+
+        reader.skip(MESSAGE_HEADER_LENGTH)
+        val staticKeys = List(reader.readShortVec()) { reader.readBytes(SolanaMessageFormat.PUBLIC_KEY_LENGTH) }
+        reader.skip(SolanaMessageFormat.PUBLIC_KEY_LENGTH)
+
+        val instructions = List(reader.readShortVec()) {
+            val programIdIndex = reader.readU8()
+            val accountIndexCount = reader.readShortVec()
+            val accountIndexesOffset = messageOffset + reader.position()
+            val accountIndexes = IntArray(accountIndexCount) { reader.readU8() }
+            val data = reader.readBytes(reader.readShortVec())
+            CompiledInstruction(
+                programIdIndex = programIdIndex,
+                accountIndexes = accountIndexes,
+                accountIndexesOffset = accountIndexesOffset,
+                data = data,
+            )
+        }
+
+        if (isVersioned) {
+            repeat(reader.readShortVec()) {
+                reader.skip(SolanaMessageFormat.PUBLIC_KEY_LENGTH)
+                reader.skip(reader.readShortVec())
+                reader.skip(reader.readShortVec())
+            }
+        }
+        require(reader.isAtEnd()) { "Trailing bytes after Solana message" }
+
+        return InstructionLayout(staticKeys = staticKeys, instructions = instructions)
+    }
+
+    private class InstructionLayout(val staticKeys: List<ByteArray>, val instructions: List<CompiledInstruction>)
+
+    private class CompiledInstruction(
+        val programIdIndex: Int,
+        val accountIndexes: IntArray,
+        /** Byte offset of the first account index in the original transaction buffer. */
+        val accountIndexesOffset: Int,
+        val data: ByteArray,
+    )
 
     private fun shiftAccountIndex(index: Int): Int {
         require(index < MAX_ACCOUNT_INDEX) { "Account index $index cannot be shifted past 255" }
