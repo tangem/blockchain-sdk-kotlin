@@ -19,14 +19,14 @@ internal object GachaCloseVaultInstruction {
 
      * responsibility.
      */
-    fun create(vault: PublicKey, owner: PublicKey): TransactionInstruction {
+    fun create(programId: PublicKey, vault: PublicKey, owner: PublicKey): TransactionInstruction {
         val keys = listOf(
             AccountMeta(vault, /* isSigner = */ false, /* isWritable = */ true),
             AccountMeta(owner, /* isSigner = */ true, /* isWritable = */ true),
         )
 
         return Program.createTransactionInstruction(
-            GachaVaultProgram.programId,
+            programId,
             keys,
             encodeCloseVaultInstructionData(),
         )

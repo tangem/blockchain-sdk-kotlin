@@ -58,6 +58,7 @@ internal class SolanaCollectiblesVaultProviderTest {
 
     private fun createProvider(networkService: SolanaNetworkService) = SolanaCollectiblesVaultProvider(
         owner = PublicKey(OWNER),
+        program = GachaVaultProgram.DEVNET,
         multiNetworkProvider = MultiNetworkProvider(
             providers = listOf(networkService),
             blockchain = Blockchain.SolanaTestnet,
@@ -65,7 +66,7 @@ internal class SolanaCollectiblesVaultProviderTest {
     )
 
     private fun configAccount(): SolanaNetworkService = networkService(
-        Result.Success(accountValue(owner = GachaVaultProgram.programId.toBase58(), data = CONFIG_DATA)),
+        Result.Success(accountValue(owner = GachaVaultProgram.DEVNET.programId.toBase58(), data = CONFIG_DATA)),
     )
 
     private fun absentAccount(): SolanaNetworkService =

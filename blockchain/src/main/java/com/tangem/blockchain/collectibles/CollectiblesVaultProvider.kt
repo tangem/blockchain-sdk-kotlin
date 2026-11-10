@@ -1,5 +1,7 @@
 package com.tangem.blockchain.collectibles
 
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessInstructionRule
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSignedTransaction
 import com.tangem.blockchain.collectibles.models.CollectiblesVault
 import com.tangem.blockchain.collectibles.models.CollectiblesVaultUsdc
 import com.tangem.blockchain.common.TransactionData
@@ -13,6 +15,8 @@ import com.tangem.blockchain.extensions.Result
  * the wallet manager's existing `send(transactionData, signer)`, which strips the message, has the card sign it,
  * splices the signature into its slot and broadcasts to every provider.
  *
+ * Through the gasless service the same init/update/close bytes go to `SolanaGaslessTransactionSigner` with
+ * [getGaslessInstructionRules] instead of `send`; a spin goes through [signGaslessPurchasePack].
  */
 interface CollectiblesVaultProvider {
 
@@ -93,4 +97,26 @@ interface CollectiblesVaultProvider {
         memo: String,
         signer: suspend (message: ByteArray) -> Result<ByteArray>,
     ): Result<TransactionSendResult>
+
+    /**
+     * [sendPurchasePack] with [feePayer], the gasless sponsor, paying the fee: signed by the session key and returned
+     * instead of broadcast, for the caller to submit to the gasless service. The sponsor's slot (index 0) stays empty.
+     *
+     * @param feePayer  base58 sponsor key
+     */
+    @Suppress("LongParameterList")
+    suspend fun signGaslessPurchasePack(
+        sessionKey: String,
+        amount: Long,
+        feeAmount: Long,
+        memo: String,
+        feePayer: String,
+        signer: suspend (message: ByteArray) -> Result<ByteArray>,
+    ): Result<SolanaGaslessSignedTransaction>
+
+    /**
+     * Rules for `SolanaGaslessTransactionSigner` when init/update/close goes through the gasless service: which rents
+     * the sponsor pays and which instructions refuse gasless. Empty where the program is not deployed.
+     */
+    fun getGaslessInstructionRules(): List<SolanaGaslessInstructionRule>
 }

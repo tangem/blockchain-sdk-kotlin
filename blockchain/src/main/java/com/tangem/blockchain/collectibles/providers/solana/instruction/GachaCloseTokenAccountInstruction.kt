@@ -25,7 +25,12 @@ internal object GachaCloseTokenAccountInstruction {
      * an SPL delegate is live. The account must exist: a closed one gives `3012 AccountNotInitialized`, which is why
      * the caller decides whether to include this instruction at all.
      */
-    fun create(vault: PublicKey, owner: PublicKey, tokenAccount: PublicKey): TransactionInstruction {
+    fun create(
+        programId: PublicKey,
+        vault: PublicKey,
+        owner: PublicKey,
+        tokenAccount: PublicKey,
+    ): TransactionInstruction {
         val keys = listOf(
             AccountMeta(vault, /* isSigner = */ false, /* isWritable = */ false),
             AccountMeta(owner, /* isSigner = */ true, /* isWritable = */ true),
@@ -34,7 +39,7 @@ internal object GachaCloseTokenAccountInstruction {
         )
 
         return Program.createTransactionInstruction(
-            GachaVaultProgram.programId,
+            programId,
             keys,
             encodeCloseTokenAccountInstructionData(),
         )

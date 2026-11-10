@@ -4,6 +4,8 @@ import android.os.SystemClock
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionBuilder
 import com.tangem.blockchain.blockchains.solana.SolanaNetworkService
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionHelper
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessInstructionRule
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSignedTransaction
 import com.tangem.blockchain.blockchains.solana.solanaj.core.SolanaTransaction
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaAssociatedTokenProgram
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaMemoProgram
@@ -23,6 +25,7 @@ import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.common.TransactionData
 import com.tangem.blockchain.common.transaction.TransactionSendResult
 import com.tangem.blockchain.extensions.Result
+import com.tangem.blockchain.extensions.decodeBase58
 import com.tangem.blockchain.extensions.map
 import com.tangem.blockchain.extensions.successOr
 import com.tangem.blockchain.network.MultiNetworkProvider
@@ -30,8 +33,10 @@ import io.ktor.util.decodeBase64Bytes
 import org.p2p.solanaj.core.PublicKey
 import org.p2p.solanaj.core.TransactionInstruction
 
+@Suppress("LargeClass")
 internal class SolanaCollectiblesVaultProvider(
     private val owner: PublicKey,
+    private val program: GachaVaultProgram,
     private val multiNetworkProvider: MultiNetworkProvider<SolanaNetworkService>,
 ) : CollectiblesVaultProvider {
 
@@ -67,7 +72,7 @@ internal class SolanaCollectiblesVaultProvider(
             }
         }
 
-        if (accountInfo.owner != GachaVaultProgram.programId.toBase58()) {
+        if (accountInfo.owner != program.programId.toBase58()) {
             return Result.Failure(BlockchainSdkError.CustomError("Vault account is not owned by the gacha program"))
         }
 
@@ -111,6 +116,7 @@ internal class SolanaCollectiblesVaultProvider(
         val sessionPublicKey = publicKey(sessionKey).successOr { return it }
 
         val initVault = GachaInitVaultInstruction.create(
+            programId = program.programId,
             vault = vault,
             owner = owner,
             payer = owner,
@@ -148,6 +154,7 @@ internal class SolanaCollectiblesVaultProvider(
         val vault = vaultAddress().successOr { return it }
 
         val updateVault = GachaUpdateVaultInstruction.create(
+            programId = program.programId,
             vault = vault,
             owner = owner,
             sessionKey = sessionPublicKey,
@@ -174,6 +181,7 @@ internal class SolanaCollectiblesVaultProvider(
             if (isVaultUsdcExist(vaultUsdc).successOr { return it }) {
                 add(
                     GachaCloseTokenAccountInstruction.create(
+                        programId = program.programId,
                         vault = vault,
                         owner = owner,
                         tokenAccount = vaultUsdc,
@@ -181,7 +189,7 @@ internal class SolanaCollectiblesVaultProvider(
                 )
             }
 
-            add(GachaCloseVaultInstruction.create(vault = vault, owner = owner))
+            add(GachaCloseVaultInstruction.create(programId = program.programId, vault = vault, owner = owner))
         }
 
         val transaction = transactionBuilder.buildUnsignedTransaction(
@@ -200,38 +208,13 @@ internal class SolanaCollectiblesVaultProvider(
         memo: String,
         signer: suspend (message: ByteArray) -> Result<ByteArray>,
     ): Result<TransactionSendResult> {
-        val chainMemo = memo + OPEN_PACK_MEMO_SUFFIX
-
-        // An empty memo still passes on chain as ":open": the vault pays, the gacha credits no spin
-        if (memo.isEmpty() || chainMemo.toByteArray(Charsets.UTF_8).size > MAX_MEMO_BYTES) {
-            return Result.Failure(BlockchainSdkError.CustomError("Invalid memo"))
-        }
-
         val sessionPublicKey = publicKey(sessionKey).successOr { return it }
-        val config = config().successOr { return it }
-
-        val purchasePack = purchasePackInstruction(
-            config = config,
+        val transaction = buildPurchasePack(
             sessionKey = sessionPublicKey,
             amount = amount,
             feeAmount = feeAmount,
-            memo = chainMemo,
+            memo = memo,
         ).successOr { return it }
-
-        // The memo is top level and precedes `purchase_pack`: the gacha counts a spin by it, not by the argument
-        val transaction = SolanaTransactionBuilder(
-            account = sessionPublicKey,
-            multiNetworkProvider = multiNetworkProvider,
-        )
-            .buildUnsignedTransaction(
-                instructions = listOf(
-                    SolanaMemoProgram.createMemoInstruction(chainMemo),
-                    purchasePack,
-                ),
-                computeUnitLimit = SolanaTransactionBuilder.DEFAULT_CU_LIMIT,
-                computeUnitPrice = SolanaTransactionBuilder.DEFAULT_CU_PRICE,
-            )
-            .successOr { return it }
 
         val startSendingTimestamp = SystemClock.elapsedRealtime()
         val signature = signer(transaction.getSerializedMessage()).successOr { return it }
@@ -244,6 +227,79 @@ internal class SolanaCollectiblesVaultProvider(
         return multiNetworkProvider
             .performRequest { sendTransaction(signedTransaction, startSendingTimestamp) }
             .map(::TransactionSendResult)
+    }
+
+    override suspend fun signGaslessPurchasePack(
+        sessionKey: String,
+        amount: Long,
+        feeAmount: Long,
+        memo: String,
+        feePayer: String,
+        signer: suspend (message: ByteArray) -> Result<ByteArray>,
+    ): Result<SolanaGaslessSignedTransaction> {
+        val sessionPublicKey = publicKey(sessionKey).successOr { return it }
+        val feePayerKey = publicKey(feePayer).successOr { return it }
+        val transaction = buildPurchasePack(
+            sessionKey = sessionPublicKey,
+            amount = amount,
+            feeAmount = feeAmount,
+            memo = memo,
+        ).successOr { return it }
+        val blockhashInfo = multiNetworkProvider.performRequest { getLatestBlockhashInfo() }.successOr { return it }
+        val blockhash = blockhashInfo.blockhash.decodeBase58()
+            ?: return Result.Failure(BlockchainSdkError.CustomError("Blockhash is not base58"))
+
+        val sponsored = SolanaTransactionHelper.prependFeePayer(
+            transaction = transaction.toWireBytes(),
+            feePayer = feePayerKey.toByteArray(),
+            recentBlockhash = blockhash,
+        ).successOr { return it }
+        val signature = signer(SolanaTransactionHelper.extractMessage(sponsored)).successOr { return it }
+        val signed = SolanaTransactionHelper.putSignature(
+            transaction = sponsored,
+            signerPublicKey = sessionPublicKey.toByteArray(),
+            signature = signature,
+        ).successOr { return it }
+
+        return Result.Success(SolanaGaslessSignedTransaction(signed, blockhashInfo.lastValidBlockHeight))
+    }
+
+    override fun getGaslessInstructionRules(): List<SolanaGaslessInstructionRule> = program.gaslessInstructionRules
+
+    /** The memo is top level and precedes `purchase_pack`: the gacha counts a spin by it, not by the argument. */
+    private suspend fun buildPurchasePack(
+        sessionKey: PublicKey,
+        amount: Long,
+        feeAmount: Long,
+        memo: String,
+    ): Result<SolanaTransaction> {
+        val chainMemo = memo + OPEN_PACK_MEMO_SUFFIX
+
+        // An empty memo still passes on chain as ":open": the vault pays, the gacha credits no spin
+        if (memo.isEmpty() || chainMemo.toByteArray(Charsets.UTF_8).size > MAX_MEMO_BYTES) {
+            return Result.Failure(BlockchainSdkError.CustomError("Invalid memo"))
+        }
+
+        val config = config().successOr { return it }
+        val purchasePack = purchasePackInstruction(
+            config = config,
+            sessionKey = sessionKey,
+            amount = amount,
+            feeAmount = feeAmount,
+            memo = chainMemo,
+        ).successOr { return it }
+
+        return SolanaTransactionBuilder(
+            account = sessionKey,
+            multiNetworkProvider = multiNetworkProvider,
+        ).buildUnsignedTransaction(
+            instructions = listOf(
+                SolanaMemoProgram.createMemoInstruction(chainMemo),
+                purchasePack,
+            ),
+            computeUnitLimit = SolanaTransactionBuilder.DEFAULT_CU_LIMIT,
+            computeUnitPrice = SolanaTransactionBuilder.DEFAULT_CU_PRICE,
+        )
     }
 
     private fun purchasePackInstruction(
@@ -262,6 +318,7 @@ internal class SolanaCollectiblesVaultProvider(
 
         return Result.Success(
             GachaPurchasePackInstruction.create(
+                programId = program.programId,
                 config = configAddress,
                 vault = vault,
                 sessionKey = sessionKey,
@@ -386,7 +443,7 @@ internal class SolanaCollectiblesVaultProvider(
                 }
             }
 
-        if (accountInfo.owner != GachaVaultProgram.programId.toBase58()) {
+        if (accountInfo.owner != program.programId.toBase58()) {
             return Result.Failure(BlockchainSdkError.CustomError("Config account is not owned by the gacha program"))
         }
 
@@ -415,7 +472,7 @@ internal class SolanaCollectiblesVaultProvider(
         return byteArrayOf(signatureCount.toByte()) + ByteArray(signatureCount * SIGNATURE_LENGTH) + message
     }
 
-    private fun configAddress(): Result<PublicKey> = GachaVaultProgram.configAddress().fold(
+    private fun configAddress(): Result<PublicKey> = program.configAddress().fold(
         onSuccess = { Result.Success(it) },
         onFailure = { Result.Failure(BlockchainSdkError.CustomError("Failed to derive config address")) },
     )
@@ -425,7 +482,7 @@ internal class SolanaCollectiblesVaultProvider(
         onFailure = { Result.Failure(BlockchainSdkError.CustomError("Invalid public key")) },
     )
 
-    private fun vaultAddress(): Result<PublicKey> = GachaVaultProgram.vaultAddress(owner).fold(
+    private fun vaultAddress(): Result<PublicKey> = program.vaultAddress(owner).fold(
         onSuccess = { Result.Success(it) },
         onFailure = { Result.Failure(BlockchainSdkError.CustomError("Failed to derive vault address")) },
     )

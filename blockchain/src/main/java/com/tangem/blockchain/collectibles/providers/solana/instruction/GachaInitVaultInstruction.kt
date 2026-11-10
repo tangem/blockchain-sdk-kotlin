@@ -26,6 +26,7 @@ internal object GachaInitVaultInstruction {
      */
     @Suppress("LongParameterList")
     fun create(
+        programId: PublicKey,
         vault: PublicKey,
         owner: PublicKey,
         payer: PublicKey,
@@ -41,7 +42,7 @@ internal object GachaInitVaultInstruction {
         )
         val transactionData = encodeInitVaultInstructionData(sessionKey, perSpinCap, dailyCap)
 
-        return Program.createTransactionInstruction(GachaVaultProgram.programId, keys, transactionData)
+        return Program.createTransactionInstruction(programId, keys, transactionData)
     }
 
     /** 8-byte Anchor discriminator followed by the borsh-encoded arguments, in IDL order. */

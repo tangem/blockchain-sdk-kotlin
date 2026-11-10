@@ -1,5 +1,7 @@
 package com.tangem.blockchain.collectibles
 
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessInstructionRule
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSignedTransaction
 import com.tangem.blockchain.collectibles.models.CollectiblesVault
 import com.tangem.blockchain.collectibles.models.CollectiblesVaultUsdc
 import com.tangem.blockchain.common.BlockchainSdkError
@@ -41,6 +43,17 @@ internal object DefaultCollectiblesVaultProvider : CollectiblesVaultProvider {
         memo: String,
         signer: suspend (message: ByteArray) -> Result<ByteArray>,
     ): Result<TransactionSendResult> = unsupported()
+
+    override suspend fun signGaslessPurchasePack(
+        sessionKey: String,
+        amount: Long,
+        feeAmount: Long,
+        memo: String,
+        feePayer: String,
+        signer: suspend (message: ByteArray) -> Result<ByteArray>,
+    ): Result<SolanaGaslessSignedTransaction> = unsupported()
+
+    override fun getGaslessInstructionRules(): List<SolanaGaslessInstructionRule> = emptyList()
 
     private fun unsupported(): Result.Failure = Result.Failure(
         BlockchainSdkError.UnsupportedOperation("Gacha vault is not supported for this blockchain"),

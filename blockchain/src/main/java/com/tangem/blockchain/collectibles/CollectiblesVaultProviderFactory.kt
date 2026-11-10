@@ -1,8 +1,8 @@
 package com.tangem.blockchain.collectibles
 
 import com.tangem.blockchain.blockchains.solana.SolanaNetworkService
+import com.tangem.blockchain.collectibles.providers.solana.GachaVaultProgram
 import com.tangem.blockchain.collectibles.providers.solana.SolanaCollectiblesVaultProvider
-import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.NetworkProvider
 import com.tangem.blockchain.common.Wallet
 import com.tangem.blockchain.network.MultiNetworkProvider
@@ -20,11 +20,13 @@ internal object CollectiblesVaultProviderFactory {
     fun makeProvider(
         wallet: Wallet,
         networkProvider: MultiNetworkProvider<out NetworkProvider>,
-    ): CollectiblesVaultProvider = when (wallet.blockchain) {
-        Blockchain.SolanaTestnet -> SolanaCollectiblesVaultProvider(
+    ): CollectiblesVaultProvider {
+        val gachaProgram = GachaVaultProgram.of(wallet.blockchain) ?: return DefaultCollectiblesVaultProvider
+
+        return SolanaCollectiblesVaultProvider(
             owner = PublicKey(wallet.address),
+            program = gachaProgram,
             multiNetworkProvider = networkProvider as MultiNetworkProvider<SolanaNetworkService>,
         )
-        else -> DefaultCollectiblesVaultProvider
     }
 }

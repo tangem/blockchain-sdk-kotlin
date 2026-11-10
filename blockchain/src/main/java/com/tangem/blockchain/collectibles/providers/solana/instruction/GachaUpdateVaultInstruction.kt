@@ -29,7 +29,9 @@ internal object GachaUpdateVaultInstruction {
      * `per_spin_cap` cannot be set to zero, so this is not a way to freeze a vault — rotating [sessionKey] to a key
      * the phone does not hold is.
      */
+    @Suppress("LongParameterList")
     fun create(
+        programId: PublicKey,
         vault: PublicKey,
         owner: PublicKey,
         sessionKey: PublicKey?,
@@ -42,7 +44,7 @@ internal object GachaUpdateVaultInstruction {
         )
         val transactionData = encodeUpdateVaultInstructionData(sessionKey, perSpinCap, dailyCap)
 
-        return Program.createTransactionInstruction(GachaVaultProgram.programId, keys, transactionData)
+        return Program.createTransactionInstruction(programId, keys, transactionData)
     }
 
     /**
