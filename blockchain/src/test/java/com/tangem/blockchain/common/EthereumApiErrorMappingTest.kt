@@ -53,6 +53,14 @@ internal class EthereumApiErrorMappingTest(private val model: Model) {
                 isReverted = false,
             ),
             Model(code = -32005, message = "rate limit exceeded", isReverted = false),
+            // USDT transfer without balance fails on `assert`, i.e. the INVALID opcode (geth)
+            Model(code = -32000, message = "invalid opcode: INVALID", isReverted = true),
+            // Same failure reported by reth/revm
+            Model(code = -32003, message = "EVM error: InvalidFEOpcode", isReverted = true),
+            // geth uses -32000 for transient node errors too: they must keep switching providers
+            Model(code = -32000, message = "header not found", isReverted = false),
+            Model(code = -32000, message = "missing trie node 1a2b3c (path ) state not available", isReverted = false),
+            Model(code = -32000, message = "nonce too low", isReverted = false),
         )
     }
 }
