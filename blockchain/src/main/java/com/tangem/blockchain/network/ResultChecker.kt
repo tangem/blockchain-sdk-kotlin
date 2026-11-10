@@ -15,6 +15,9 @@ object ResultChecker {
     private const val EXECUTION_REVERTED_ERROR_CODE = 3
     private const val EXECUTION_REVERTED_MESSAGE = "execution reverted"
 
+    private const val INVALID_OPCODE_MESSAGE = "invalid opcode"
+    private const val INVALID_FE_OPCODE_MESSAGE = "InvalidFEOpcode"
+
     fun isNetworkError(result: Result<*>): Boolean {
         return when (result) {
             is Result.Success -> isNetworkError(result)
@@ -81,8 +84,9 @@ object ResultChecker {
     internal fun isContractExecutionError(code: Int, message: String): Boolean {
         // Code 3 is the standard EIP-1474 code for execution reverted
         if (code == EXECUTION_REVERTED_ERROR_CODE) return true
-        if (message.contains(EXECUTION_REVERTED_MESSAGE, ignoreCase = true)) return true
-        return false
+        return message.contains(EXECUTION_REVERTED_MESSAGE, ignoreCase = true) ||
+            message.contains(INVALID_OPCODE_MESSAGE, ignoreCase = true) ||
+            message.contains(INVALID_FE_OPCODE_MESSAGE, ignoreCase = true)
     }
 
     private fun BlockchainSdkError.WrappedThrowable.isNetworkError(): Boolean {
