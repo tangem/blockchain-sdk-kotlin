@@ -7,9 +7,9 @@ import com.tangem.blockchain.nft.models.NFTAsset
 internal class XLayerExternalLinkProvider(isTestnet: Boolean) : ExternalLinkProvider {
 
     override val explorerBaseUrl: String = if (isTestnet) {
-        "https://web3.okx.com/explorer/x-layer-testnet/"
+        "https://web3.okx.com/explorer/xlayer-test/"
     } else {
-        "https://web3.okx.com/explorer/x-layer/evm/"
+        "https://web3.okx.com/explorer/x-layer/"
     }
 
     override val testNetTopUpUrl: String? = if (isTestnet) "https://web3.okx.com/xlayer/faucet" else null

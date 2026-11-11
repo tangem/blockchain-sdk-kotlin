@@ -14,11 +14,11 @@ internal class XLayerExternalLinkProviderTest {
         val provider = XLayerExternalLinkProvider(isTestnet = false)
 
         Truth.assertThat(provider.explorerUrl(walletAddress = WALLET_ADDRESS, contractAddress = null))
-            .isEqualTo("https://web3.okx.com/explorer/x-layer/evm/address/$WALLET_ADDRESS")
+            .isEqualTo("https://web3.okx.com/explorer/x-layer/address/$WALLET_ADDRESS")
         Truth.assertThat(provider.explorerUrl(walletAddress = WALLET_ADDRESS, contractAddress = CONTRACT_ADDRESS))
-            .isEqualTo("https://web3.okx.com/explorer/x-layer/evm/token/$CONTRACT_ADDRESS?address=$WALLET_ADDRESS")
+            .isEqualTo("https://web3.okx.com/explorer/x-layer/token/$CONTRACT_ADDRESS?address=$WALLET_ADDRESS")
         Truth.assertThat(provider.getExplorerTxUrl(TX_HASH))
-            .isEqualTo(TxExploreState.Url("https://web3.okx.com/explorer/x-layer/evm/tx/$TX_HASH"))
+            .isEqualTo(TxExploreState.Url("https://web3.okx.com/explorer/x-layer/tx/$TX_HASH"))
         Truth.assertThat(
             provider.getNFTExplorerUrl(
                 NFTAsset.Identifier.EVM(
@@ -27,7 +27,7 @@ internal class XLayerExternalLinkProviderTest {
                     contractType = NFTAsset.Identifier.EVM.ContractType.ERC721,
                 ),
             ),
-        ).isEqualTo("https://web3.okx.com/explorer/x-layer/evm/assets/$CONTRACT_ADDRESS/1")
+        ).isEqualTo("https://web3.okx.com/explorer/x-layer/assets/$CONTRACT_ADDRESS/1")
         Truth.assertThat(provider.testNetTopUpUrl).isNull()
     }
 
@@ -36,9 +36,9 @@ internal class XLayerExternalLinkProviderTest {
         val provider = XLayerExternalLinkProvider(isTestnet = true)
 
         Truth.assertThat(provider.explorerUrl(walletAddress = WALLET_ADDRESS, contractAddress = null))
-            .isEqualTo("https://web3.okx.com/explorer/x-layer-testnet/address/$WALLET_ADDRESS")
+            .isEqualTo("https://web3.okx.com/explorer/xlayer-test/address/$WALLET_ADDRESS")
         Truth.assertThat(provider.getExplorerTxUrl(TX_HASH))
-            .isEqualTo(TxExploreState.Url("https://web3.okx.com/explorer/x-layer-testnet/tx/$TX_HASH"))
+            .isEqualTo(TxExploreState.Url("https://web3.okx.com/explorer/xlayer-test/tx/$TX_HASH"))
         Truth.assertThat(provider.testNetTopUpUrl).isEqualTo("https://web3.okx.com/xlayer/faucet")
     }
 
