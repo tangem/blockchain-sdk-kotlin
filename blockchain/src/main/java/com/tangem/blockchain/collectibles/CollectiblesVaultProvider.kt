@@ -15,7 +15,7 @@ import com.tangem.blockchain.extensions.Result
  * the wallet manager's existing `send(transactionData, signer)`, which strips the message, has the card sign it,
  * splices the signature into its slot and broadcasts to every provider.
  *
- * Through the gasless service the same init/update/close bytes go to `SolanaGaslessTransactionSigner` with
+ * Through the gasless service the same init/update bytes go to `SolanaGaslessTransactionSigner` with
  * [getGaslessInstructionRules] instead of `send`; a spin goes through [signGaslessPurchasePack].
  */
 interface CollectiblesVaultProvider {
@@ -68,14 +68,6 @@ interface CollectiblesVaultProvider {
     ): Result<TransactionData.Compiled>
 
     /**
-     * Closes the vault's USDC account and then the vault itself, in that order and in one transaction.
-     *
-     * Fails on-chain with `6015` if any USDC is left on the vault's token account. Nothing else is checked: other
-
-     */
-    suspend fun buildCloseCollectiblesVault(): Result<TransactionData.Compiled>
-
-    /**
      * Pays for one spin from the vault: a top-level SPL Memo `"<memo>:open"`, which is what the gacha counts the
      * spin by, then `purchase_pack` with the same memo. The session key is the only signer and therefore the fee payer.
      *
@@ -115,7 +107,7 @@ interface CollectiblesVaultProvider {
     ): Result<SolanaGaslessSignedTransaction>
 
     /**
-     * Rules for `SolanaGaslessTransactionSigner` when init/update/close goes through the gasless service: which rents
+     * Rules for `SolanaGaslessTransactionSigner` when init/update goes through the gasless service: which rents
      * the sponsor pays and which instructions refuse gasless. Empty where the program is not deployed.
      */
     fun getGaslessInstructionRules(): List<SolanaGaslessInstructionRule>

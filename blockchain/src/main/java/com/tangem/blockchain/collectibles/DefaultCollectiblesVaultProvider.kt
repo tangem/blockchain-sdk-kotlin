@@ -34,8 +34,6 @@ internal object DefaultCollectiblesVaultProvider : CollectiblesVaultProvider {
         dailyCap: Long?,
     ): Result<TransactionData.Compiled> = unsupported()
 
-    override suspend fun buildCloseCollectiblesVault(): Result<TransactionData.Compiled> = unsupported()
-
     override suspend fun sendPurchasePack(
         sessionKey: String,
         amount: Long,

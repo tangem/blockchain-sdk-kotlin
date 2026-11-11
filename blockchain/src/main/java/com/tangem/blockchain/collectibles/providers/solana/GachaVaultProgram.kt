@@ -19,8 +19,7 @@ internal class GachaVaultProgram private constructor(val programId: PublicKey) {
     /**
      * What a gasless sponsor pays for in this program's transactions, on top of the fee: the rent of the vault
 
-     * the Associated Token rule because its owner is the vault the sponsor has just paid for. `buyback_pnft` never
-     * goes through gasless.
+     * the Associated Token rule because its owner is the vault the sponsor has just paid for.
      */
     val gaslessInstructionRules: List<SolanaGaslessInstructionRule> by lazy {
         val programId = programId.toByteArray()
@@ -34,11 +33,6 @@ internal class GachaVaultProgram private constructor(val programId: PublicKey) {
                     ownerSlot = 1,
                     canOwnSponsoredAccounts = true,
                 ),
-            ),
-            SolanaGaslessInstructionRule.anchor(
-                programId = programId,
-                instructionName = "buyback_pnft",
-                effect = Effect.ExcludedFromGasless,
             ),
         )
     }

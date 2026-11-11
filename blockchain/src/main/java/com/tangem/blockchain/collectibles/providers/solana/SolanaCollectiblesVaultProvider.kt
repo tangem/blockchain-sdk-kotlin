@@ -13,8 +13,6 @@ import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgr
 import com.tangem.blockchain.collectibles.CollectiblesVaultProvider
 import com.tangem.blockchain.collectibles.models.CollectiblesVault
 import com.tangem.blockchain.collectibles.models.CollectiblesVaultUsdc
-import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaCloseTokenAccountInstruction
-import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaCloseVaultInstruction
 import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaInitVaultInstruction
 import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaPurchasePackInstruction
 import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaUpdateVaultInstruction
@@ -164,36 +162,6 @@ internal class SolanaCollectiblesVaultProvider(
 
         val transaction = transactionBuilder.buildUnsignedTransaction(
             instructions = listOf(updateVault),
-            computeUnitLimit = SolanaTransactionBuilder.DEFAULT_CU_LIMIT,
-            computeUnitPrice = SolanaTransactionBuilder.DEFAULT_CU_PRICE,
-        ).successOr { return it }
-
-        return Result.Success(transaction.toCompiled())
-    }
-
-    override suspend fun buildCloseCollectiblesVault(): Result<TransactionData.Compiled> {
-        val vault = vaultAddress().successOr { return it }
-        val mint = usdcMint().successOr { return it }
-        val vaultUsdc = vaultUsdcAddress(vault = vault, mint = mint).successOr { return it }
-
-        val instructions = buildList {
-            // Skipped when the account is already gone: `3012` from this instruction would take `close_vault` with it.
-            if (isVaultUsdcExist(vaultUsdc).successOr { return it }) {
-                add(
-                    GachaCloseTokenAccountInstruction.create(
-                        programId = program.programId,
-                        vault = vault,
-                        owner = owner,
-                        tokenAccount = vaultUsdc,
-                    ),
-                )
-            }
-
-            add(GachaCloseVaultInstruction.create(programId = program.programId, vault = vault, owner = owner))
-        }
-
-        val transaction = transactionBuilder.buildUnsignedTransaction(
-            instructions = instructions,
             computeUnitLimit = SolanaTransactionBuilder.DEFAULT_CU_LIMIT,
             computeUnitPrice = SolanaTransactionBuilder.DEFAULT_CU_PRICE,
         ).successOr { return it }
@@ -352,23 +320,6 @@ internal class SolanaCollectiblesVaultProvider(
                 tokenProgramId = SolanaTokenProgram.ID.TOKEN,
             ),
         )
-    }
-
-    /**
-     * Whether the vault's USDC account is there to be closed. A missing account is a plain `false`: it means the
-     * onboarding bundle never completed, or the account has already been closed — neither is an error here.
-     */
-    private suspend fun isVaultUsdcExist(vaultUsdc: PublicKey): Result<Boolean> {
-        val result = multiNetworkProvider.performRequest { getTokenAccountInfoIfExist(vaultUsdc) }
-
-        return when (result) {
-            is Result.Success -> Result.Success(true)
-            is Result.Failure -> if (result.error is BlockchainSdkError.AccountNotFound) {
-                Result.Success(false)
-            } else {
-                result
-            }
-        }
     }
 
     /** The mint comes from [config] rather than a constant, so it is whatever the program actually uses today. */
