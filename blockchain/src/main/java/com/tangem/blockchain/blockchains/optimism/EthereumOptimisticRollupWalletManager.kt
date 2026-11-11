@@ -56,14 +56,14 @@ class EthereumOptimisticRollupWalletManager(
     pendingTransactionsProvider = pendingTransactionsProvider,
 ) {
 
-    private var lastLayer1FeeAmount: Amount? = null
+    private var lastRollupFeeAmount: Amount? = null
 
     override suspend fun getFee(
         amount: Amount,
         destination: String,
         callData: SmartContractCallData?,
     ): Result<TransactionFee.Choosable> {
-        lastLayer1FeeAmount = null
+        lastRollupFeeAmount = null
 
         val layer2fee = super.getFee(amount, destination, callData).successOr {
             return Result.Failure(BlockchainSdkError.FailedToLoadFee)
@@ -89,7 +89,7 @@ class EthereumOptimisticRollupWalletManager(
     override suspend fun getFee(transactionData: TransactionData): Result<TransactionFee> {
         val uncompiledTransaction = transactionData.requireUncompiled()
 
-        lastLayer1FeeAmount = null
+        lastRollupFeeAmount = null
 
         val extra = uncompiledTransaction.extras as? EthereumTransactionExtras
 
@@ -135,28 +135,28 @@ class EthereumOptimisticRollupWalletManager(
             fee = normalFee,
         )
 
-        val lastLayer1Fee = getLayer1Fee(serializedTransaction).successOr {
+        val rollupFee = getRollupFee(serializedTransaction, normalFee.gasLimit).successOr {
             return Result.Failure(BlockchainSdkError.FailedToLoadFee)
         }
-        lastLayer1FeeAmount = lastLayer1Fee
+        lastRollupFeeAmount = rollupFee
 
         // https://community.optimism.io/docs/developers/build/transaction-fees/#displaying-fees-to-users
 
-        val lastLayer1FeeValue = requireNotNull(lastLayer1Fee.value) { "Fee must not bee null" }
+        val rollupFeeValue = requireNotNull(rollupFee.value) { "Fee must not bee null" }
 
         val updatedFees = layer2fee.copy(
             minimum = Fee.Ethereum.Legacy(
-                amount = minimumFee.amount + lastLayer1FeeValue,
+                amount = minimumFee.amount + rollupFeeValue,
                 gasLimit = minimumFee.gasLimit,
                 gasPrice = minimumFee.gasPrice,
             ),
             normal = Fee.Ethereum.Legacy(
-                amount = normalFee.amount + lastLayer1FeeValue,
+                amount = normalFee.amount + rollupFeeValue,
                 gasLimit = normalFee.gasLimit,
                 gasPrice = normalFee.gasPrice,
             ),
             priority = Fee.Ethereum.Legacy(
-                amount = priorityFee.amount + lastLayer1FeeValue,
+                amount = priorityFee.amount + rollupFeeValue,
                 gasLimit = priorityFee.gasLimit,
                 gasPrice = priorityFee.gasPrice,
             ),
@@ -182,30 +182,30 @@ class EthereumOptimisticRollupWalletManager(
             fee = normalFee,
         )
 
-        val lastLayer1Fee = getLayer1Fee(serializedTransaction).successOr {
+        val rollupFee = getRollupFee(serializedTransaction, normalFee.gasLimit).successOr {
             return Result.Failure(BlockchainSdkError.FailedToLoadFee)
         }
-        lastLayer1FeeAmount = lastLayer1Fee
+        lastRollupFeeAmount = rollupFee
 
         // https://community.optimism.io/docs/developers/build/transaction-fees/#displaying-fees-to-users
 
-        val lastLayer1FeeValue = requireNotNull(lastLayer1Fee.value) { "Fee must not bee null" }
+        val rollupFeeValue = requireNotNull(rollupFee.value) { "Fee must not bee null" }
 
         val updatedFees = layer2fee.copy(
             minimum = Fee.Ethereum.EIP1559(
-                amount = minimumFee.amount + lastLayer1FeeValue,
+                amount = minimumFee.amount + rollupFeeValue,
                 gasLimit = minimumFee.gasLimit,
                 maxFeePerGas = minimumFee.maxFeePerGas,
                 priorityFee = minimumFee.priorityFee,
             ),
             normal = Fee.Ethereum.EIP1559(
-                amount = normalFee.amount + lastLayer1FeeValue,
+                amount = normalFee.amount + rollupFeeValue,
                 gasLimit = normalFee.gasLimit,
                 maxFeePerGas = normalFee.maxFeePerGas,
                 priorityFee = normalFee.priorityFee,
             ),
             priority = Fee.Ethereum.EIP1559(
-                amount = priorityFee.amount + lastLayer1FeeValue,
+                amount = priorityFee.amount + rollupFeeValue,
                 gasLimit = priorityFee.gasLimit,
                 maxFeePerGas = priorityFee.maxFeePerGas,
                 priorityFee = priorityFee.priorityFee,
@@ -232,7 +232,7 @@ class EthereumOptimisticRollupWalletManager(
         } else {
             // Legacy: Subtract L1 fee from amount
             (uncompiledTransaction.fee?.amount?.value ?: BigDecimal.ZERO) -
-                (lastLayer1FeeAmount?.value ?: BigDecimal.ZERO)
+                (lastRollupFeeAmount?.value ?: BigDecimal.ZERO)
         }
 
         val gasLimit = (uncompiledTransaction.extras as? EthereumTransactionExtras)?.gasLimit
@@ -260,6 +260,25 @@ class EthereumOptimisticRollupWalletManager(
 
         val updatedTransactionData = uncompiledTransaction.copy(fee = updatedFee)
         return super.sign(updatedTransactionData, signer, onSigned)
+    }
+
+    /**
+     * What an OP Stack chain charges on top of the L2 gas: the L1 data fee and, since Isthmus, the operator fee. The
+     * node checks the balance against both before execution, so a max send without either is rejected.
+     */
+    private suspend fun getRollupFee(serializedTransaction: ByteArray, gasLimit: BigInteger): Result<Amount> {
+        val layer1Fee = getLayer1Fee(serializedTransaction).successOr { return it }
+        val operatorFee = getOperatorFee(gasLimit)
+        return Result.Success(layer1Fee.copy(value = layer1Fee.value?.plus(operatorFee)))
+    }
+
+    /** Zero on a chain before Isthmus, where the oracle has no `getOperatorFee`. */
+    private suspend fun getOperatorFee(gasLimit: BigInteger): BigDecimal {
+        val transaction = OptimismGasL1TransactionGenerator(Address(l1GasOracleConfig.address)).getOperatorFee(gasLimit)
+        val fee = networkProvider.callContractForFee(ContractCallData.from(transaction)).successOr {
+            return BigDecimal.ZERO
+        }
+        return fee.toBigDecimal().movePointLeft(wallet.blockchain.decimals())
     }
 
     private suspend fun getLayer1Fee(serializedTransaction: ByteArray): Result<Amount> {
