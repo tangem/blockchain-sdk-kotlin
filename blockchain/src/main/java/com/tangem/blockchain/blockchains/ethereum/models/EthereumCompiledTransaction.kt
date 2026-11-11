@@ -29,5 +29,5 @@ data class EthereumCompiledTransaction(
     @Json(name = "maxPriorityFeePerGas")
     val maxPriorityFeePerGas: String?,
     @Json(name = "chainId")
-    val chainId: Int,
+    val chainId: Long,
 )

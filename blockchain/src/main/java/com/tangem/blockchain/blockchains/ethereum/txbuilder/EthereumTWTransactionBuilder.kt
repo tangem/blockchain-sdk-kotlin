@@ -10,7 +10,6 @@ import com.tangem.blockchain.common.transaction.Fee
 import com.tangem.blockchain.extensions.hexToBigDecimal
 import com.tangem.blockchain.network.moshi
 import com.tangem.common.extensions.hexToBytes
-import org.kethereum.extensions.toByteArray
 import org.ton.bigint.isZero
 import wallet.core.jni.CoinType
 import wallet.core.jni.DataVector
@@ -151,7 +150,7 @@ internal open class EthereumTWTransactionBuilder(wallet: Wallet) : EthereumTrans
         val nonce = parsed.nonce.toBigInteger()
 
         return Ethereum.SigningInput.newBuilder()
-            .setChainId(ByteString.copyFrom(chainId.toByteArray()))
+            .setChainId(ByteString.copyFrom(chainId.toBigInteger().toByteArray()))
             .setNonce(ByteString.copyFrom(nonce.toByteArray()))
             .setDestinationAddress(address = parsed.to)
             .setFeeParams(parsed = parsed)
@@ -160,7 +159,7 @@ internal open class EthereumTWTransactionBuilder(wallet: Wallet) : EthereumTrans
     }
 
     private fun buildSigningInput(
-        chainId: Int,
+        chainId: Long,
         destinationAddress: String,
         coinAmount: BigInteger,
         fee: Fee.Ethereum,
@@ -169,7 +168,7 @@ internal open class EthereumTWTransactionBuilder(wallet: Wallet) : EthereumTrans
         val nonce = extras?.nonce ?: throw BlockchainSdkError.CustomError("Invalid nonce")
 
         return Ethereum.SigningInput.newBuilder()
-            .setChainId(ByteString.copyFrom(chainId.toByteArray()))
+            .setChainId(ByteString.copyFrom(chainId.toBigInteger().toByteArray()))
             .setNonce(ByteString.copyFrom(nonce.toByteArray()))
             .setDestinationAddress(address = destinationAddress)
             .setFeeParams(fee = fee)

@@ -30,10 +30,10 @@ internal class ArcTest {
 
     @Test
     fun `Arc has correct chain ID`() {
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Arc }?.id).isEqualTo(5042)
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.ArcTestnet }?.id).isEqualTo(5042002)
-        Truth.assertThat(Blockchain.Arc.getChainId()).isEqualTo(5042)
-        Truth.assertThat(Blockchain.ArcTestnet.getChainId()).isEqualTo(5042002)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Arc }?.id).isEqualTo(5042L)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.ArcTestnet }?.id).isEqualTo(5042002L)
+        Truth.assertThat(Blockchain.Arc.getChainId()).isEqualTo(5042L)
+        Truth.assertThat(Blockchain.ArcTestnet.getChainId()).isEqualTo(5042002L)
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.tangem.blockchain.blockchains.quai.QuaiJsonRpcProvider
 import com.tangem.blockchain.blockchains.quai.QuaiNetworkService
 import com.tangem.blockchain.blockchains.robinhood.RobinhoodProvidersBuilder
 import com.tangem.blockchain.blockchains.seievm.SeiEvmProvidersBuilder
+import com.tangem.blockchain.blockchains.zeniq.ZeniqProvidersBuilder
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.BlockchainSdkConfig
 import com.tangem.blockchain.common.network.providers.NetworkProvidersBuilder
@@ -193,6 +194,7 @@ internal object EvmNetworkServiceFactory {
             Blockchain.Igra, Blockchain.IgraTestnet -> IgraProvidersBuilder(providerTypes, config)
             Blockchain.Electroneum, Blockchain.ElectroneumTestnet -> ElectroneumProvidersBuilder(providerTypes, config)
             Blockchain.PublicMasterpiece -> PublicMasterpieceProvidersBuilder(providerTypes, config)
+            Blockchain.Zeniq -> ZeniqProvidersBuilder(providerTypes, config)
             else -> null
         }
     }

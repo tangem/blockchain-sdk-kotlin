@@ -96,6 +96,7 @@ val Blockchain.isSupportEIP1559: Boolean
             Blockchain.Quai, Blockchain.QuaiTestnet,
             Blockchain.Adi, Blockchain.AdiTestnet,
             Blockchain.Onyx, Blockchain.OnyxTestnet, // eth_feeHistory with zero base fee
+            Blockchain.Zeniq, // no eth_feeHistory, blocks carry no baseFeePerGas
             -> false
             else -> error("Don't forget about evm here")
         }

@@ -288,6 +288,7 @@ class WalletManagerFactory(
             Blockchain.Onyx,
             Blockchain.OnyxTestnet,
             Blockchain.PublicMasterpiece,
+            Blockchain.Zeniq,
             -> EthereumLikeWalletManagerAssembly(dataStorage = dataStorage)
 
             Blockchain.Mantle, Blockchain.MantleTestnet,

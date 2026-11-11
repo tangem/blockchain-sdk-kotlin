@@ -27,10 +27,10 @@ internal class OnyxTest {
 
     @Test
     fun `Onyx has correct chain ID`() {
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Onyx }?.id).isEqualTo(327)
-        Truth.assertThat(Blockchain.Onyx.getChainId()).isEqualTo(327)
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.OnyxTestnet }?.id).isEqualTo(8901)
-        Truth.assertThat(Blockchain.OnyxTestnet.getChainId()).isEqualTo(8901)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Onyx }?.id).isEqualTo(327L)
+        Truth.assertThat(Blockchain.Onyx.getChainId()).isEqualTo(327L)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.OnyxTestnet }?.id).isEqualTo(8901L)
+        Truth.assertThat(Blockchain.OnyxTestnet.getChainId()).isEqualTo(8901L)
     }
 
     @Test

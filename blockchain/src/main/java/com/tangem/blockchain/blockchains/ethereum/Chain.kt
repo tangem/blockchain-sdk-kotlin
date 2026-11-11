@@ -4,7 +4,7 @@ package com.tangem.blockchain.blockchains.ethereum
 
 import com.tangem.blockchain.common.Blockchain
 
-enum class Chain(val id: Int, val blockchain: Blockchain?) {
+enum class Chain(val id: Long, val blockchain: Blockchain?) {
     Mainnet(id = 1, blockchain = Blockchain.Ethereum),
     EthereumSepoliaTestnet(id = 11155111, blockchain = Blockchain.EthereumTestnet),
     Morden(id = 2, blockchain = null),
@@ -121,4 +121,5 @@ enum class Chain(val id: Int, val blockchain: Blockchain?) {
     Onyx(id = 327, blockchain = Blockchain.Onyx),
     OnyxTestnet(id = 8901, blockchain = Blockchain.OnyxTestnet),
     PublicMasterpiece(id = 290290, blockchain = Blockchain.PublicMasterpiece),
+    Zeniq(id = 383414847825, blockchain = Blockchain.Zeniq),
 }

@@ -123,6 +123,7 @@ import com.tangem.blockchain.blockchains.vechain.VeChainProvidersBuilder
 import com.tangem.blockchain.blockchains.xdc.XDCProvidersBuilder
 import com.tangem.blockchain.blockchains.xrp.XRPProvidersBuilder
 import com.tangem.blockchain.blockchains.xrp.network.XrpNetworkService
+import com.tangem.blockchain.blockchains.zeniq.ZeniqProvidersBuilder
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.BlockchainSdkConfig
 import com.tangem.blockchain.common.Wallet
@@ -236,6 +237,7 @@ import com.tangem.blockchain.network.MultiNetworkProvider
  * | XDC              | coins            |
  * | Xodex            | coins            |
  * | XRP              | coins + tokens   |
+ * | Zeniq            | coins            |
  * | ZkLinkNova       | coins            |
  * | ZkSyncEra        | coins            |
  *
@@ -282,6 +284,10 @@ class AssetsDiscoveryServiceFactory(
             Blockchain.PublicMasterpiece -> createDefaultEvmDiscoveryService(
                 blockchain = blockchain,
                 providers = PublicMasterpieceProvidersBuilder(types, config).build(blockchain),
+            )
+            Blockchain.Zeniq -> createDefaultEvmDiscoveryService(
+                blockchain = blockchain,
+                providers = ZeniqProvidersBuilder(types, config).build(blockchain),
             )
             Blockchain.Alephium, Blockchain.AlephiumTestnet -> {
                 val networkService = AlephiumNetworkService(

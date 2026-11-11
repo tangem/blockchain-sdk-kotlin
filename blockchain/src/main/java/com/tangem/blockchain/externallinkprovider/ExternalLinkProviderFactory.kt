@@ -122,6 +122,7 @@ internal object ExternalLinkProviderFactory {
             Blockchain.Arc, Blockchain.ArcTestnet -> ArcExternalLinkProvider(isTestnet)
             Blockchain.Onyx, Blockchain.OnyxTestnet -> OnyxExternalLinkProvider(isTestnet)
             Blockchain.PublicMasterpiece -> PublicMasterpieceExternalLinkProvider()
+            Blockchain.Zeniq -> ZeniqExternalLinkProvider()
         }
     }
 }

@@ -29,7 +29,7 @@ object EthEip7702Util {
      * @param nonce The nonce for replay protection.
      * @return The hash to be signed.
      */
-    fun encodeAuthorizationForSigning(chainId: Int, contractAddress: String, nonce: BigInteger): ByteArray {
+    fun encodeAuthorizationForSigning(chainId: Long, contractAddress: String, nonce: BigInteger): ByteArray {
         // Convert address to bytes
         val addressBytes = contractAddress.hexToBytes()
 
@@ -50,7 +50,7 @@ object EthEip7702Util {
      * @param nonce The nonce.
      * @return The RLP-encoded authorization data.
      */
-    private fun encodeAuthorizationData(chainId: Int, address: ByteArray, nonce: BigInteger): ByteArray {
+    private fun encodeAuthorizationData(chainId: Long, address: ByteArray, nonce: BigInteger): ByteArray {
         val chainIdRlp = RLPElement(chainId.toBigInteger().toByteArray().removeLeadingZero())
         val addressRlp = RLPElement(address)
         val nonceBytesRlp = if (nonce == BigInteger.ZERO) {

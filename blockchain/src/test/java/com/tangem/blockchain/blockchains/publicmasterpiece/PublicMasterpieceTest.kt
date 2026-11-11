@@ -29,8 +29,8 @@ internal class PublicMasterpieceTest {
 
     @Test
     fun `Public Masterpiece has correct chain ID`() {
-        Truth.assertThat(Chain.entries.find { it.blockchain == blockchain }?.id).isEqualTo(290290)
-        Truth.assertThat(blockchain.getChainId()).isEqualTo(290290)
+        Truth.assertThat(Chain.entries.find { it.blockchain == blockchain }?.id).isEqualTo(290290L)
+        Truth.assertThat(blockchain.getChainId()).isEqualTo(290290L)
     }
 
     @Test

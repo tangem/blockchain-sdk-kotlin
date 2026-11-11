@@ -38,8 +38,8 @@ internal class MonadTest {
         val monadChain = Chain.entries.find { it.blockchain == Blockchain.Monad }
         val monadTestnetChain = Chain.entries.find { it.blockchain == Blockchain.MonadTestnet }
 
-        Truth.assertThat(monadChain?.id).isEqualTo(143)
-        Truth.assertThat(monadTestnetChain?.id).isEqualTo(10143)
+        Truth.assertThat(monadChain?.id).isEqualTo(143L)
+        Truth.assertThat(monadTestnetChain?.id).isEqualTo(10143L)
     }
 
     @Test

@@ -74,6 +74,8 @@ internal object TransactionHistoryProviderFactory {
             Blockchain.ElectroneumTestnet,
             -> createElectroneumExplorerProvider(blockchain)
 
+            Blockchain.Zeniq -> createZeniqExplorerProvider(blockchain)
+
             Blockchain.Onyx, Blockchain.OnyxTestnet -> createOnyxExplorerProvider(blockchain)
 
             else -> DefaultTransactionHistoryProvider
@@ -194,6 +196,14 @@ internal object TransactionHistoryProviderFactory {
         return EtherscanTransactionHistoryProvider(
             blockchain = blockchain,
             api = createRetrofitInstance(baseUrl).create(EtherScanApi::class.java),
+            etherscanApiKey = "",
+        )
+    }
+
+    private fun createZeniqExplorerProvider(blockchain: Blockchain): TransactionHistoryProvider {
+        return EtherscanTransactionHistoryProvider(
+            blockchain = blockchain,
+            api = createRetrofitInstance("https://zeniqscan.com/").create(EtherScanApi::class.java),
             etherscanApiKey = "",
         )
     }

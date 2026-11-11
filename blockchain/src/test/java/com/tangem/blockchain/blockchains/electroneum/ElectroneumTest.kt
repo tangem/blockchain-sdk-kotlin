@@ -30,11 +30,11 @@ internal class ElectroneumTest {
 
     @Test
     fun `Electroneum has correct chain ID`() {
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Electroneum }?.id).isEqualTo(52014)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Electroneum }?.id).isEqualTo(52014L)
         Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.ElectroneumTestnet }?.id)
             .isEqualTo(5201420)
-        Truth.assertThat(Blockchain.Electroneum.getChainId()).isEqualTo(52014)
-        Truth.assertThat(Blockchain.ElectroneumTestnet.getChainId()).isEqualTo(5201420)
+        Truth.assertThat(Blockchain.Electroneum.getChainId()).isEqualTo(52014L)
+        Truth.assertThat(Blockchain.ElectroneumTestnet.getChainId()).isEqualTo(5201420L)
     }
 
     @Test
