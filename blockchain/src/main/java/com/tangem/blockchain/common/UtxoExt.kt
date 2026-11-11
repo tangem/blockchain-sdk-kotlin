@@ -189,5 +189,11 @@ val Blockchain.isUTXO: Boolean
         OnyxTestnet,
         PublicMasterpiece,
         Zeniq,
+        Katana,
+        KatanaTestnet,
+        XLayer,
+        XLayerTestnet,
+        Ink,
+        InkTestnet,
         -> false
     }

@@ -6,6 +6,8 @@ import com.tangem.blockchain.blockchains.electroneum.ElectroneumProvidersBuilder
 import com.tangem.blockchain.blockchains.ethereum.EthereumProvidersBuilder
 import com.tangem.blockchain.blockchains.ethereum.providers.*
 import com.tangem.blockchain.blockchains.igra.IgraProvidersBuilder
+import com.tangem.blockchain.blockchains.katana.KatanaProvidersBuilder
+import com.tangem.blockchain.blockchains.ink.InkProvidersBuilder
 import com.tangem.blockchain.blockchains.onyx.OnyxProvidersBuilder
 import com.tangem.blockchain.blockchains.optimism.OptimismProvidersBuilder
 import com.tangem.blockchain.blockchains.plasma.PlasmaProvidersBuilder
@@ -15,6 +17,7 @@ import com.tangem.blockchain.blockchains.quai.QuaiNetworkService
 import com.tangem.blockchain.blockchains.robinhood.RobinhoodProvidersBuilder
 import com.tangem.blockchain.blockchains.seievm.SeiEvmProvidersBuilder
 import com.tangem.blockchain.blockchains.zeniq.ZeniqProvidersBuilder
+import com.tangem.blockchain.blockchains.xlayer.XLayerProvidersBuilder
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.BlockchainSdkConfig
 import com.tangem.blockchain.common.network.providers.NetworkProvidersBuilder
@@ -195,6 +198,9 @@ internal object EvmNetworkServiceFactory {
             Blockchain.Electroneum, Blockchain.ElectroneumTestnet -> ElectroneumProvidersBuilder(providerTypes, config)
             Blockchain.PublicMasterpiece -> PublicMasterpieceProvidersBuilder(providerTypes, config)
             Blockchain.Zeniq -> ZeniqProvidersBuilder(providerTypes, config)
+            Blockchain.Katana, Blockchain.KatanaTestnet -> KatanaProvidersBuilder(providerTypes, config)
+            Blockchain.XLayer, Blockchain.XLayerTestnet -> XLayerProvidersBuilder(providerTypes, config)
+            Blockchain.Ink, Blockchain.InkTestnet -> InkProvidersBuilder(providerTypes, config)
             else -> null
         }
     }

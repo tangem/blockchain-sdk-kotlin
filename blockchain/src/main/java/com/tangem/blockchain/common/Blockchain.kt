@@ -235,6 +235,12 @@ enum class Blockchain(
     OnyxTestnet("onyx/test", "XCN", "Onyx Testnet"),
     PublicMasterpiece("public-masterpiece", "PMT", "Public Masterpiece"),
     Zeniq("zeniq", "ZENIQ", "Zeniq"),
+    Katana("katana", "ETH", "Katana"),
+    KatanaTestnet("katana/test", "ETH", "Katana Testnet"),
+    XLayer("x-layer", "OKB", "X Layer"),
+    XLayerTestnet("x-layer/test", "OKB", "X Layer Testnet"),
+    Ink("ink", "ETH", "Ink"),
+    InkTestnet("ink/test", "ETH", "Ink Testnet"),
     ;
 
     private val externalLinkProvider: ExternalLinkProvider by lazy { ExternalLinkProviderFactory.makeProvider(this) }
@@ -269,6 +275,8 @@ enum class Blockchain(
             Linea,
             ArbitrumNova,
             Robinhood,
+            Katana,
+            Ink,
             -> true
             else -> false
         }
@@ -390,6 +398,9 @@ enum class Blockchain(
         Onyx, OnyxTestnet,
         PublicMasterpiece,
         Zeniq,
+        Katana, KatanaTestnet,
+        XLayer, XLayerTestnet,
+        Ink, InkTestnet,
         -> 18
 
         Near, NearTestnet,
@@ -537,6 +548,9 @@ enum class Blockchain(
             Onyx, OnyxTestnet,
             PublicMasterpiece,
             Zeniq,
+            Katana, KatanaTestnet,
+            XLayer, XLayerTestnet,
+            Ink, InkTestnet,
             -> EthereumAddressService()
 
             Quai, QuaiTestnet -> QuaiAddressService()
@@ -706,6 +720,9 @@ enum class Blockchain(
             Electroneum, ElectroneumTestnet -> ElectroneumTestnet
             Arc, ArcTestnet -> ArcTestnet
             Onyx, OnyxTestnet -> OnyxTestnet
+            Katana, KatanaTestnet -> KatanaTestnet
+            XLayer, XLayerTestnet -> XLayerTestnet
+            Ink, InkTestnet -> InkTestnet
             Unknown,
             Cardano,
             Dogecoin,
@@ -838,6 +855,9 @@ enum class Blockchain(
             Onyx, OnyxTestnet,
             PublicMasterpiece,
             Zeniq,
+            Katana, KatanaTestnet,
+            XLayer, XLayerTestnet,
+            Ink, InkTestnet,
             -> listOf(EllipticCurve.Secp256k1)
 
             Stellar, StellarTestnet,
@@ -976,6 +996,12 @@ enum class Blockchain(
             OnyxTestnet -> Chain.OnyxTestnet.id
             PublicMasterpiece -> Chain.PublicMasterpiece.id
             Zeniq -> Chain.Zeniq.id
+            Katana -> Chain.Katana.id
+            KatanaTestnet -> Chain.KatanaTestnet.id
+            XLayer -> Chain.XLayer.id
+            XLayerTestnet -> Chain.XLayerTestnet.id
+            Ink -> Chain.Ink.id
+            InkTestnet -> Chain.InkTestnet.id
             Monad -> Chain.Monad.id
             MonadTestnet -> Chain.MonadTestnet.id
             else -> null

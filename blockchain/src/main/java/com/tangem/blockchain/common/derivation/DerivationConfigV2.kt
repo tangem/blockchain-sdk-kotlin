@@ -109,6 +109,12 @@ object DerivationConfigV2 : DerivationConfig() {
             Blockchain.OnyxTestnet,
             Blockchain.PublicMasterpiece,
             Blockchain.Zeniq,
+            Blockchain.Katana,
+            Blockchain.KatanaTestnet,
+            Blockchain.XLayer,
+            Blockchain.XLayerTestnet,
+            Blockchain.Ink,
+            Blockchain.InkTestnet,
             -> mapOf(AddressType.Default to DerivationPath("m/44'/60'/0'/0/0"))
             Blockchain.XDC -> mapOf(AddressType.Default to DerivationPath("m/44'/550'/0'/0/0"))
             Blockchain.Binance -> mapOf(AddressType.Default to DerivationPath("m/44'/714'/0'/0/0"))

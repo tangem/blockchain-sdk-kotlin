@@ -301,6 +301,9 @@ class WalletManagerFactory(
             Blockchain.Manta, Blockchain.MantaTestnet,
             Blockchain.Blast, Blockchain.BlastTestnet,
             Blockchain.Cyber, Blockchain.CyberTestnet,
+            Blockchain.Katana, Blockchain.KatanaTestnet,
+            Blockchain.XLayer, Blockchain.XLayerTestnet,
+            Blockchain.Ink, Blockchain.InkTestnet,
             -> EthereumOptimisticRollupWalletManagerAssembly(dataStorage)
             Blockchain.Scroll, Blockchain.ScrollTestnet,
             -> ScrollWalletManagerAssembly(dataStorage)

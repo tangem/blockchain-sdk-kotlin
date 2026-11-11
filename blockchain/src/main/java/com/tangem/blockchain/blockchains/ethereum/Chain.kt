@@ -122,4 +122,10 @@ enum class Chain(val id: Long, val blockchain: Blockchain?) {
     OnyxTestnet(id = 8901, blockchain = Blockchain.OnyxTestnet),
     PublicMasterpiece(id = 290290, blockchain = Blockchain.PublicMasterpiece),
     Zeniq(id = 383414847825, blockchain = Blockchain.Zeniq),
+    Katana(id = 747474, blockchain = Blockchain.Katana),
+    KatanaTestnet(id = 737373, blockchain = Blockchain.KatanaTestnet),
+    XLayer(id = 196, blockchain = Blockchain.XLayer),
+    XLayerTestnet(id = 1952, blockchain = Blockchain.XLayerTestnet),
+    Ink(id = 57073, blockchain = Blockchain.Ink),
+    InkTestnet(id = 763373, blockchain = Blockchain.InkTestnet),
 }

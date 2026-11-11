@@ -68,6 +68,9 @@ internal class EthereumOptimisticRollupWalletManagerAssembly(
             Blockchain.Manta, Blockchain.MantaTestnet,
             Blockchain.Blast, Blockchain.BlastTestnet,
             Blockchain.Cyber, Blockchain.CyberTestnet,
+            Blockchain.Katana, Blockchain.KatanaTestnet,
+            Blockchain.XLayer, Blockchain.XLayerTestnet,
+            Blockchain.Ink, Blockchain.InkTestnet,
             -> L1GasOracleConfig(
                 address = OPTIMISM_L1_GAS_ORACLE_ADDRESS,
                 feeMultiplier = OPTIMISM_FEE_MULTIPLIER,
