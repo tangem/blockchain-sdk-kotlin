@@ -30,6 +30,7 @@ import com.tangem.blockchain.network.MultiNetworkProvider
 import io.ktor.util.decodeBase64Bytes
 import org.p2p.solanaj.core.PublicKey
 import org.p2p.solanaj.core.TransactionInstruction
+import java.math.BigDecimal
 
 @Suppress("LargeClass")
 internal class SolanaCollectiblesVaultProvider(
@@ -100,6 +101,38 @@ internal class SolanaCollectiblesVaultProvider(
                 address = vaultUsdc.toBase58(),
                 mint = mint.toBase58(),
             ),
+        )
+    }
+
+    override suspend fun getCollectiblesVaultTokenBalance(mint: String): Result<BigDecimal> {
+        val vault = vaultAddress().successOr { return it }
+        val mintKey = publicKey(mint).successOr { return it }
+        val address = vaultUsdcAddress(vault = vault, mint = mintKey).successOr { return it }
+
+        val account = multiNetworkProvider.performRequest { getTokenAccountInfoIfExist(address) }
+            .successOr { failure ->
+                return if (failure.error is BlockchainSdkError.AccountNotFound) {
+                    Result.Success(BigDecimal.ZERO)
+                } else {
+                    failure
+                }
+            }
+
+        val info = account.value.data?.parsed?.info
+        val tokenAmount = info?.tokenAmount
+            ?: return Result.Failure(BlockchainSdkError.CustomError("Vault ATA has no parsed token data"))
+
+        if (info.mint != mint) {
+            return Result.Failure(BlockchainSdkError.CustomError("Vault ATA holds a different mint"))
+        }
+
+        if (info.owner != vault.toBase58()) {
+            return Result.Failure(BlockchainSdkError.CustomError("Vault ATA belongs to a different owner"))
+        }
+        
+        return runCatching { tokenAmount.amount.toBigDecimal().movePointLeft(tokenAmount.decimals) }.fold(
+            onSuccess = { Result.Success(it) },
+            onFailure = { Result.Failure(BlockchainSdkError.CustomError("Failed to parse the vault token amount")) },
         )
     }
 

@@ -7,6 +7,7 @@ import com.tangem.blockchain.collectibles.models.CollectiblesVaultUsdc
 import com.tangem.blockchain.common.TransactionData
 import com.tangem.blockchain.common.transaction.TransactionSendResult
 import com.tangem.blockchain.extensions.Result
+import java.math.BigDecimal
 
 /**
  * Access to the `tangem_gacha_vault` program.
@@ -41,6 +42,14 @@ interface CollectiblesVaultProvider {
      * than held as a constant here. Costs the one request that reads it; both fields are immutable afterwards.
      */
     suspend fun getCollectiblesVaultUsdc(): Result<CollectiblesVaultUsdc>
+
+    /**
+     * Balance of the vault's ATA for [mint], in UI units; other token accounts of the vault do not count.
+     * A missing ATA is zero; any RPC or parse failure is a [Result.Failure], never zero.
+     *
+     * @param mint for USDC, [CollectiblesVaultUsdc.mint]
+     */
+    suspend fun getCollectiblesVaultTokenBalance(mint: String): Result<BigDecimal>
 
     /**
      * @param sessionKey  base58 key allowed to pay for spins; produced outside this module
