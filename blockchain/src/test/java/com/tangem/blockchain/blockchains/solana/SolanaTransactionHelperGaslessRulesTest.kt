@@ -49,23 +49,24 @@ internal class SolanaTransactionHelperGaslessRulesTest {
         listOf(user, ata, other, systemProgram, tokenProgram, ataProgram, token2022Program, mint, vault, vaultProgram)
 
     @Test
-    fun `GIVEN Create, CreateIdempotent and empty-data ATA ixs WHEN applyGaslessInstructionRules THEN payer becomes 0`() {
-        val instructions = listOf(
-            createAta(payer = USER, data = byteArrayOf(0)),
-            createAta(payer = USER, data = byteArrayOf(1)),
-            createAta(payer = USER, data = byteArrayOf()),
-        )
-        val tx = sponsoredTx(instructions)
+    fun `GIVEN Create, CreateIdempotent or empty-data ATA ix WHEN applyGaslessInstructionRules THEN payer becomes 0`() {
+        listOf(byteArrayOf(0), byteArrayOf(1), byteArrayOf()).forEach { data ->
+            val tx = sponsoredTx(listOf(createAta(payer = USER, data = data)))
+
+            val result = applyAtaRules(tx, user)
+
+            val expected = expectedTx(listOf(createAta(payer = FEE_PAYER, data = data)))
+            assertThat((result as Result.Success).data).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `GIVEN two eligible ATA ixs WHEN applyGaslessInstructionRules THEN only the first is sponsored`() {
+        val tx = sponsoredTx(listOf(createAta(payer = USER), createAta(payer = USER, data = byteArrayOf(0))))
 
         val result = applyAtaRules(tx, user)
 
-        val expected = expectedTx(
-            listOf(
-                createAta(payer = FEE_PAYER, data = byteArrayOf(0)),
-                createAta(payer = FEE_PAYER, data = byteArrayOf(1)),
-                createAta(payer = FEE_PAYER, data = byteArrayOf()),
-            ),
-        )
+        val expected = expectedTx(listOf(createAta(payer = FEE_PAYER), createAta(payer = USER, data = byteArrayOf(0))))
         assertThat((result as Result.Success).data).isEqualTo(expected)
     }
 
@@ -99,12 +100,24 @@ internal class SolanaTransactionHelperGaslessRulesTest {
     }
 
     @Test
-    fun `GIVEN ATA of a Token-2022 mint WHEN applyGaslessInstructionRules THEN payer becomes 0`() {
+    fun `GIVEN ATA of a Token-2022 mint WHEN applyGaslessInstructionRules THEN unchanged`() {
         val tx = sponsoredTx(listOf(createAta(payer = USER, tokenProgram = TOKEN_2022_PROGRAM)))
 
         val result = applyAtaRules(tx, user)
 
-        val expected = expectedTx(listOf(createAta(payer = FEE_PAYER, tokenProgram = TOKEN_2022_PROGRAM)))
+        assertThat((result as Result.Success).data).isEqualTo(tx)
+    }
+
+    @Test
+    fun `GIVEN Token-2022 ATA before an SPL Token ATA WHEN applyGaslessInstructionRules THEN the SPL one is sponsored`() {
+        val tx =
+            sponsoredTx(listOf(createAta(payer = USER, tokenProgram = TOKEN_2022_PROGRAM), createAta(payer = USER)))
+
+        val result = applyAtaRules(tx, user)
+
+        val expected = expectedTx(
+            listOf(createAta(payer = USER, tokenProgram = TOKEN_2022_PROGRAM), createAta(payer = FEE_PAYER)),
+        )
         assertThat((result as Result.Success).data).isEqualTo(expected)
     }
 
@@ -118,17 +131,13 @@ internal class SolanaTransactionHelperGaslessRulesTest {
     }
 
     @Test
-    fun `GIVEN ATA with the token program from a lookup table WHEN applyGaslessInstructionRules THEN payer becomes 0`() {
+    fun `GIVEN ATA with the token program from a lookup table WHEN applyGaslessInstructionRules THEN unchanged`() {
         val lookups = byteArrayOf(1) + lookupTable + byteArrayOf(0) + byteArrayOf(1, 0)
         val tx = sponsoredTx(listOf(createAta(payer = USER, tokenProgram = FIRST_LOADED)), lookups = lookups)
 
         val result = applyAtaRules(tx, user)
 
-        val expected = expectedTx(
-            listOf(createAta(payer = FEE_PAYER, tokenProgram = FIRST_LOADED)),
-            lookups = lookups,
-        )
-        assertThat((result as Result.Success).data).isEqualTo(expected)
+        assertThat((result as Result.Success).data).isEqualTo(tx)
     }
 
     @Test

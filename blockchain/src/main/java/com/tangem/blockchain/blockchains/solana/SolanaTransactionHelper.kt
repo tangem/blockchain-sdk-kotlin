@@ -145,6 +145,7 @@ object SolanaTransactionHelper {
                 .flatMap { it.accountIndexes.asList() }
                 .toSet()
             val sponsoredOwners = mutableSetOf<Int>()
+            val sponsoredCounts = mutableMapOf<SolanaGaslessInstructionRule.Effect.SponsoredRent, Int>()
 
             val patched = transaction.copyOf()
             layout.instructions.forEach { ix ->
@@ -153,6 +154,8 @@ object SolanaTransactionHelper {
                     SolanaGaslessInstructionRule.Effect.ExcludedFromGasless ->
                         throw BlockchainSdkError.Solana.GaslessInstructionExcluded
                     is SolanaGaslessInstructionRule.Effect.SponsoredRent -> {
+                        val sponsoredCount = sponsoredCounts[effect] ?: 0
+                        if (!effect.allowsAnother(sponsoredCount)) return@forEach
                         val created = ix.sponsoredAccount(
                             effect = effect,
                             staticKeys = layout.staticKeys,
@@ -161,6 +164,7 @@ object SolanaTransactionHelper {
                             possiblyClosedAccounts = possiblyClosedAccounts,
                         ) ?: return@forEach
                         patched[ix.accountIndexesOffset + effect.payerSlot] = FEE_PAYER_INDEX.toByte()
+                        sponsoredCounts[effect] = sponsoredCount + 1
                         if (effect.canOwnSponsoredAccounts) sponsoredOwners += created
                     }
                     null -> Unit
@@ -173,6 +177,9 @@ object SolanaTransactionHelper {
             Result.Failure(BlockchainSdkError.CustomError("Failed to apply Solana gasless rules: ${e.message}"))
         }
     }
+
+    private fun SolanaGaslessInstructionRule.Effect.SponsoredRent.allowsAnother(sponsoredCount: Int): Boolean =
+        maxPerTransaction == null || sponsoredCount < maxPerTransaction
 
     /** The account whose rent the sponsor may pay under [effect], or null when the wallet keeps paying. */
     private fun CompiledInstruction.sponsoredAccount(
@@ -189,14 +196,15 @@ object SolanaTransactionHelper {
             (owner == walletIndex || owner in sponsoredOwners) &&
             created != null && created !in possiblyClosedAccounts &&
             hasProgramAt(effect.systemProgramSlot, staticKeys) { it.contentEquals(SYSTEM_PROGRAM_KEY) } &&
-            hasProgramAt(effect.tokenProgramSlot, staticKeys) { it.isTokenProgram() }
+            hasProgramAt(effect.tokenProgramSlot, staticKeys) { it.contentEquals(TOKEN_PROGRAM_KEY) }
         return created.takeIf { isSponsored }
     }
 
     /**
-     * True when [slot] is unset or its static key passes [isExpected]. Aggregators such as Jupiter load the program
-     * accounts of an ATA instruction from an address lookup table, which this helper cannot resolve offline, so such
-     * a slot is accepted unverified and left to the gasless service.
+     * True when [slot] is unset or its static key passes [isExpected]. A program left in an address lookup table
+     * fails: the gasless service rejects a sponsored instruction with lookup accounts, and
+     * [com.tangem.blockchain.blockchains.solana.gasless.SolanaSponsoredLookupAccountsPromoter] moves them to the
+     * static keys before the rules run.
      */
     private fun CompiledInstruction.hasProgramAt(
         slot: Int?,
@@ -204,8 +212,7 @@ object SolanaTransactionHelper {
         isExpected: (ByteArray) -> Boolean,
     ): Boolean {
         if (slot == null) return true
-        val index = accountIndexes.getOrNull(slot) ?: return false
-        val key = staticKeys.getOrNull(index) ?: return true
+        val key = accountIndexes.getOrNull(slot)?.let(staticKeys::getOrNull) ?: return false
         return isExpected(key)
     }
 

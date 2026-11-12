@@ -26,10 +26,13 @@ class SolanaGaslessInstructionRule(
          * account). Off for token accounts: an ATA owned by another ATA is recovered by `RecoverNested`, which hands
          * its rent to the wallet.
          *
-         * [systemProgramSlot] / [tokenProgramSlot] — when set, the account there must be the System program / Token or
-         * Token-2022. The Associated Token program takes any token program: that program sizes the new account, so
-         * the sponsor would fund whatever it asks for, and then owns the account and its lamports. A program loaded
-         * from an address lookup table cannot be checked offline, so it passes and the gasless service decides.
+         * [systemProgramSlot] / [tokenProgramSlot] — when set, the account there must be the System program / the SPL
+         * Token program. The Associated Token program takes any token program: that program sizes the new account, so
+         * the sponsor would fund whatever it asks for, and then owns the account and its lamports. The gasless service
+         * funds no Token-2022 account. A program left in an address lookup table fails the check.
+         *
+         * [maxPerTransaction] — how many instructions with this effect one transaction may have sponsored; the ones
+         * after that leave the wallet paying, as the gasless service rejects a transaction that asks for more.
          */
         data class SponsoredRent(
             val payerSlot: Int,
@@ -38,6 +41,7 @@ class SolanaGaslessInstructionRule(
             val canOwnSponsoredAccounts: Boolean = false,
             val systemProgramSlot: Int? = null,
             val tokenProgramSlot: Int? = null,
+            val maxPerTransaction: Int? = null,
         ) : Effect
 
         /** The instruction must never be sponsored: the whole gasless rewrite fails. */
@@ -79,6 +83,7 @@ class SolanaGaslessInstructionRule(
             ownerSlot = 2,
             systemProgramSlot = 4,
             tokenProgramSlot = 5,
+            maxPerTransaction = 1,
         )
 
         /**
