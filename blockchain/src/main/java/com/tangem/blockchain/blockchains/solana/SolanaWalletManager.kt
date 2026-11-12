@@ -496,12 +496,28 @@ class SolanaWalletManager internal constructor(
         )
     }
 
-    private fun TransactionData.gaslessBytes(): Result<ByteArray> {
-        val compiled = this as? TransactionData.Compiled
-            ?: return Result.Failure(UnsupportedOperation("Gasless signing requires a compiled transaction"))
-        val transaction = (compiled.value as? TransactionData.Compiled.Data.Bytes)?.data
-            ?: return Result.Failure(UnsupportedOperation("Compiled transaction must be in bytes"))
-        return Result.Success(transaction)
+    private suspend fun TransactionData.gaslessBytes(): Result<ByteArray> = when (this) {
+        is TransactionData.Compiled -> (value as? TransactionData.Compiled.Data.Bytes)?.data
+            ?.let { Result.Success(it) }
+            ?: Result.Failure(UnsupportedOperation("Compiled transaction must be in bytes"))
+        is TransactionData.Uncompiled -> gaslessTokenTransferBytes(this)
+    }
+
+    /**
+
+     * SOL for that rent fails the simulation instead of being sponsored.
+     */
+    private suspend fun gaslessTokenTransferBytes(transactionData: TransactionData.Uncompiled): Result<ByteArray> {
+        if (transactionData.amount.type !is AmountType.Token || transactionData.isNFTTransfer()) {
+            return Result.Failure(UnsupportedOperation("Gasless transfer supports only SPL tokens"))
+        }
+        val ownerAccountInfo = getOwnerAccountInfo(transactionData.amount)?.successOr { return it }
+        val transaction = transactionBuilder.buildUnsignedTransaction(
+            destinationAddress = transactionData.destinationAddress,
+            amount = transactionData.amount,
+            ownerAccountInfo = ownerAccountInfo,
+        ).successOr { return it }
+        return Result.Success(transaction.getUnsignedWireBytes())
     }
 
     private fun prepareForSign(transactionData: TransactionData.Compiled): Result<ByteArray> {

@@ -5,7 +5,8 @@ import com.tangem.blockchain.common.TransactionSigner
 import com.tangem.blockchain.extensions.Result
 
 /**
- * Signs a provider-built Solana transaction for a backend fee payer: the [feePayer] goes to account index 0 with
+ * Signs a Solana transaction for a backend fee payer — a provider-built [TransactionData.Compiled] or an SPL transfer
+ * as [TransactionData.Uncompiled], which the wallet builds itself: the [feePayer] goes to account index 0 with
  * an empty signature slot that the backend fills, the wallet signs its own slot, nothing is broadcast.
  * Implemented by [com.tangem.blockchain.blockchains.solana.SolanaWalletManager]; the app reaches it by casting.
  */

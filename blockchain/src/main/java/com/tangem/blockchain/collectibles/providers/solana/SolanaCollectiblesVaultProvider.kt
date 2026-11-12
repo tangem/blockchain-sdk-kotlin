@@ -187,7 +187,7 @@ internal class SolanaCollectiblesVaultProvider(
         val startSendingTimestamp = SystemClock.elapsedRealtime()
         val signature = signer(transaction.getSerializedMessage()).successOr { return it }
         val signedTransaction = SolanaTransactionHelper.putSignature(
-            transaction = transaction.toWireBytes(),
+            transaction = transaction.getUnsignedWireBytes(),
             signerPublicKey = sessionPublicKey.toByteArray(),
             signature = signature,
         ).successOr { return it }
@@ -218,7 +218,7 @@ internal class SolanaCollectiblesVaultProvider(
             ?: return Result.Failure(BlockchainSdkError.CustomError("Blockhash is not base58"))
 
         val sponsored = SolanaTransactionHelper.prependFeePayer(
-            transaction = transaction.toWireBytes(),
+            transaction = transaction.getUnsignedWireBytes(),
             feePayer = feePayerKey.toByteArray(),
             recentBlockhash = blockhash,
         ).successOr { return it }
@@ -408,20 +408,9 @@ internal class SolanaCollectiblesVaultProvider(
         return Result.Success(parsed)
     }
 
-    /**
-     * Wire bytes for `send(TransactionData, signer)`: solanaj serializes only signatures it already holds, so the
-     * empty slots the card signature is spliced into are reserved by hand. Their count is the first byte of the
-     * header — true for the legacy messages the builder compiles, not for v0, which opens with a `0x80` prefix.
-     */
+    /** Wire bytes for `send(TransactionData, signer)`, which splices the card signature into the empty slot. */
     private fun SolanaTransaction.toCompiled(): TransactionData.Compiled =
-        TransactionData.Compiled(value = TransactionData.Compiled.Data.Bytes(toWireBytes()))
-
-    private fun SolanaTransaction.toWireBytes(): ByteArray {
-        val message = getSerializedMessage()
-        val signatureCount = message.first().toInt() and BYTE_MASK
-
-        return byteArrayOf(signatureCount.toByte()) + ByteArray(signatureCount * SIGNATURE_LENGTH) + message
-    }
+        TransactionData.Compiled(value = TransactionData.Compiled.Data.Bytes(getUnsignedWireBytes()))
 
     private fun configAddress(): Result<PublicKey> = program.configAddress().fold(
         onSuccess = { Result.Success(it) },
@@ -439,8 +428,6 @@ internal class SolanaCollectiblesVaultProvider(
     )
 
     private companion object {
-        const val SIGNATURE_LENGTH = 64
-        const val BYTE_MASK = 0xFF
         const val OPEN_PACK_MEMO_SUFFIX = ":open"
         const val MAX_MEMO_BYTES = 256
     }
