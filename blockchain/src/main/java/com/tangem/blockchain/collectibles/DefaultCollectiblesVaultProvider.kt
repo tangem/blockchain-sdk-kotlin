@@ -37,6 +37,12 @@ internal object DefaultCollectiblesVaultProvider : CollectiblesVaultProvider {
         dailyCap: Long?,
     ): Result<TransactionData.Compiled> = unsupported()
 
+    override suspend fun buildWithdrawCollectiblesVault(
+        mint: String,
+        recipient: String,
+        amount: Long,
+    ): Result<TransactionData.Compiled> = unsupported()
+
     override suspend fun sendPurchasePack(
         sessionKey: String,
         amount: Long,

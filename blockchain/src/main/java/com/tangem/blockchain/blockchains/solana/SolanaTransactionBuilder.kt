@@ -144,7 +144,7 @@ internal class SolanaTransactionBuilder(
         return Result.Success(transaction)
     }
 
-    private suspend fun getDestinationAssociatedSolanaTokenAddressIfNeeded(
+    internal suspend fun getDestinationAssociatedSolanaTokenAddressIfNeeded(
         destinationAccount: PublicKey,
         mint: PublicKey,
         tokenProgramId: SolanaTokenProgram.ID,

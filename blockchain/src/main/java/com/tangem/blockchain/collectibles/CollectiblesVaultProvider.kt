@@ -77,6 +77,20 @@ interface CollectiblesVaultProvider {
     ): Result<TransactionData.Compiled>
 
     /**
+     * Withdraws a token from the vault with `withdraw_token`, signed by the owner. Works on a paused vault too.
+     *
+     * @param mint      the token to withdraw; the vault pays it from its ATA for this mint (SPL Token only)
+
+     *  told apart the way a regular token transfer does, anything else fails before signing
+     * @param amount    base units of the token, must be positive
+     */
+    suspend fun buildWithdrawCollectiblesVault(
+        mint: String,
+        recipient: String,
+        amount: Long,
+    ): Result<TransactionData.Compiled>
+
+    /**
      * Pays for one spin from the vault: a top-level SPL Memo `"<memo>:open"`, which is what the gacha counts the
      * spin by, then `purchase_pack` with the same memo. The session key is the only signer and therefore the fee payer.
      *
