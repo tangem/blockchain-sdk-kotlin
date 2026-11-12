@@ -129,7 +129,7 @@ internal class SolanaCollectiblesVaultProvider(
         if (info.owner != vault.toBase58()) {
             return Result.Failure(BlockchainSdkError.CustomError("Vault ATA belongs to a different owner"))
         }
-        
+
         return runCatching { tokenAmount.amount.toBigDecimal().movePointLeft(tokenAmount.decimals) }.fold(
             onSuccess = { Result.Success(it) },
             onFailure = { Result.Failure(BlockchainSdkError.CustomError("Failed to parse the vault token amount")) },
