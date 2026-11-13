@@ -12,19 +12,24 @@ Adding an EVM chain is **pure registration**: no new WalletManager, no new Trans
 
 The work is 2 new files + ~16 edit points, mostly branches in existing `when` blocks.
 
-**Core principle: only 8 of those edit points are compiler-enforced. Two fail at runtime, five fail
+**Core principle: only 9 of those edit points are compiler-enforced. Two fail at runtime, four fail
 silently** (`else -> null`, `else -> false`, `else -> DefaultXxx`). A build that compiles proves nothing.
 
 **Derive the checklist mechanically, never from memory:**
 
 ```bash
-grep -rn "SeiEvm" --include="*.kt" .    # last plain EVM chain — full occurrence list
+grep -rn "SeiEvm" --include="*.kt" .    # plain EVM reference chain — full occurrence list
 git log --oneline -- blockchain/src/main/java/com/tangem/blockchain/blockchains/ethereum/Chain.kt
 git show --stat <that commit>           # exact file set of a real addition
 ```
 
-Reference commits: `09f5a5ca` (Robinhood), `e2e2d23b` (Igra, + tx history + tests), `ad8b41bd`
-(the L2 follow-up fix that the first commit missed).
+Reference commits: `dc593405` (Public Masterpiece — current layout, mainnet only, no tokens),
+`4d5a55c1` (Electroneum, + tx history; old layout), `e2e2d23b` (Igra, + tx history + tests), `ad8b41bd`
+(the L2 follow-up fix that the first commit missed). Commits before `eeb8d03c` (28.08) register the
+providers builder in `EthereumLikeWalletManagerAssembly` — that moved, see point 12.
+
+This covers the SDK only. The network is not usable until the app registers it too — see
+"Next — app side" at the end.
 
 ## Step 0 — Collect inputs before editing anything
 
@@ -32,7 +37,7 @@ Do not invent these. Ask if not given:
 
 | Input | Used in | Note |
 |---|---|---|
-| `id` slug, mainnet + testnet | `Blockchain` enum | Must match the backend network id. Convention: `"foo"` / `"foo/test"` |
+| `id` slug, mainnet + testnet | `Blockchain` enum | Must match the backend network id. Convention: `"foo"` / `"foo/test"`. Testnet only if the chain has one — mainnet-only is fine (`PublicMasterpiece`) |
 | `currency` symbol | `Blockchain` enum | If it is `"ETH"` → the chain is an ETH L2, see trap #2 |
 | `fullName` | `Blockchain` enum | `"Foo"` / `"Foo Testnet"` |
 | chain id, mainnet + testnet | `Chain` enum | decimal, from chainlist |
@@ -53,15 +58,15 @@ All paths relative to `blockchain/src/main/java/com/tangem/blockchain/`.
 | 1 | `common/Blockchain.kt` — enum entries | `Foo("foo", "SYM", "Foo")`, `FooTestnet("foo/test", "SYM", "Foo Testnet")` | — |
 | 2 | `common/Blockchain.kt` — `decimals()` | add to the `-> 18` group | ✅ |
 | 3 | `common/Blockchain.kt` — `getAddressService()` | add to the `-> EthereumAddressService()` group | ✅ |
-| 4 | `common/Blockchain.kt` — `getTestnetVersion()` | `Foo, FooTestnet -> FooTestnet` | ✅ |
+| 4 | `common/Blockchain.kt` — `getTestnetVersion()` | `Foo, FooTestnet -> FooTestnet`; mainnet-only → the `-> null` group | ✅ |
 | 5 | `common/Blockchain.kt` — `getSupportedCurves()` | add to `-> listOf(EllipticCurve.Secp256k1)` | ✅ |
 | 6 | `common/Blockchain.kt` — `getChainId()` | `Foo -> Chain.Foo.id`, `FooTestnet -> Chain.FooTestnet.id` | ❌ `else -> null` |
 | 7 | `common/Blockchain.kt` — `isL2EthereumNetwork()` | **only if `currency == "ETH"`** | ❌ `else -> false` |
 | 8 | `blockchains/ethereum/Chain.kt` | `Foo(id = 1234, blockchain = Blockchain.Foo)` + testnet | — |
 | 9 | `blockchains/ethereum/eip1559/EthereumLikeBlockchainExt.kt` | add to the `true` or the `false` group of `isSupportEIP1559` | ⚠️ runtime `error("Don't forget about evm here")` |
 | 10 | `common/UtxoExt.kt` — `isUTXO` | add to the `-> false` list | ✅ |
-| 11 | `common/WalletManagerFactory.kt` | add to the `-> EthereumLikeWalletManagerAssembly(...)` group | ❌ silently falls through |
-| 12 | `common/assembly/impl/EthereumLikeWalletManagerAssembly.kt` | `Blockchain.Foo, Blockchain.FooTestnet -> FooProvidersBuilder(providerTypes, config)` | ⚠️ runtime `error("Unsupported blockchain")` |
+| 11 | `common/WalletManagerFactory.kt` — `getAssembly()` | add to the `-> EthereumLikeWalletManagerAssembly(...)` group | ✅ value unchecked — see trap #3 |
+| 12 | `blockchains/ethereum/network/EvmNetworkServiceFactory.kt` — `createProvidersBuilderOrNull()` | `Blockchain.Foo, Blockchain.FooTestnet -> FooProvidersBuilder(providerTypes, config)` | ⚠️ `else -> null`, then runtime `error("Unsupported blockchain")` |
 | 13 | `common/address/EstimationFeeAddressFactory.kt` | add to the shared EVM address group | ✅ |
 | 14 | `common/derivation/DerivationConfigV1.kt` / `V2` / `V3` | add to the `m/44'/60'/0'/0/0` group **in all three** | ✅ |
 | 15 | `externallinkprovider/ExternalLinkProviderFactory.kt` | `-> FooExternalLinkProvider(isTestnet)` | ✅ |
@@ -70,7 +75,9 @@ All paths relative to `blockchain/src/main/java/com/tangem/blockchain/`.
 | 18 | `transactionhistory/TransactionHistoryProviderFactory.kt` | branch + `createFooExplorerProvider()` — only if the explorer has an Etherscan-compatible API | ❌ `else -> Default...` |
 
 Tokens need no registration: `canHandleTokens()` returns true for any `isEvm()` chain, and
-`isEvm()` is just `getChainId() != null` — so point 6 + 8 are the master switch.
+`isEvm()` is just `getChainId() != null` — so point 6 + 8 are the master switch. A chain without
+tokens (no ERC-20 ecosystem, untested) is opted out explicitly in `canHandleTokens()` — see
+`PublicMasterpiece`.
 
 ## New file 1 — providers builder
 
@@ -92,6 +99,7 @@ internal class FooProvidersBuilder(
         }
     }
 
+    // omit for a mainnet-only chain — the base returns emptyList()
     override fun createTestnetProviders(blockchain: Blockchain): List<EthereumJsonRpcProvider> {
         return listOf(EthereumJsonRpcProvider(baseUrl = TESTNET_URL))
     }
@@ -153,8 +161,9 @@ standalone `<network>-ethereum` coin instead of listing the network under ETH. T
 fixed in `ad8b41bd`. The invariant is covered by `BlockchainTypeTest.testEthNativeMainnetsMatchL2EthereumNetworks`
 — that test will catch it, run it.
 
-**3. `WalletManagerFactory` forgotten.** Falls through to another branch or throws at wallet creation,
-not at build time.
+**3. `WalletManagerFactory` — wrong group.** `getAssembly()` is exhaustive, so a missing chain breaks
+the build; pasting it into a neighbouring group (`EthereumWalletManagerAssembly`, Mantle, XDC,
+Decimal) does not, and the chain gets that group's fee/address logic.
 
 **4. Only one `DerivationConfig` updated.** V1/V2/V3 are three separate `when` blocks; cards with a
 different derivation style get a wrong address. All three are exhaustive, so the build breaks — but
@@ -211,4 +220,13 @@ point — fix it or state explicitly why it does not apply.
 | Copying a chain from a *non-plain* group (Optimism, Mantle, Scroll, Quai) | Those use their own assemblies/address services — the L2/rollup fee logic will be wrong |
 | Guessing `id` slug | Wallet cannot match the network with the backend; tokens and rates break |
 | `isSupportEIP1559 = true` without checking `eth_feeHistory` | Fee estimation returns zeros, transactions get stuck |
-| Skipping the testnet | `getTestnetVersion()` and the derivation configs are exhaustive — mainnet-only additions won't compile cleanly anyway |
+| Inventing a testnet the chain doesn't have | Dead enum entry, a hardcoded RPC that never answers; mainnet-only goes to the `-> null` group of `getTestnetVersion()` |
+
+## Next — app side
+
+After this PR is merged and a build is published, the network still has to be wired into
+`tangem-app-android`: SDK bump, network id / coin id mapping, icons, MoonPay/Mercuryo mapping,
+`excluded_blockchains_config.json`, card curve config, accounts, QuickNode credentials. Follow the
+app's own `adding-evm-network` skill (`.claude/skills/adding-evm-network/SKILL.md` in
+tangem-app-android). The SDK fields you added (`quickNode*Credentials`, the `Blockchain` entries)
+only take effect once the app PR lands.
