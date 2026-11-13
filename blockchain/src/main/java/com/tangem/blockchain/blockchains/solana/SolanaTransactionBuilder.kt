@@ -165,8 +165,10 @@ internal class SolanaTransactionBuilder(
         }
 
         val systemProgramId = Program.Id.system.toBase58()
+        val accountData = accountInfo.value.data
+
         if (SolanaTokenProgram.isTokenProgram(accountInfo.value.owner) &&
-            mint.toBase58() == accountInfo.value.data.parsed.info.mint
+            mint.toBase58() == accountData?.parsed?.info?.mint
         ) {
             // 2. detect if destination address is already a SPLToken address
             return kotlin.Result.success(destinationAccount)

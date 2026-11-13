@@ -152,6 +152,28 @@ internal class SolanaCollectiblesVaultProviderTest {
     }
 
     @Test
+    fun `GIVEN a token program account without parsed data WHEN building withdraw THEN it fails without throwing`() =
+        runTest {
+            // Arrange
+            val value = mockk<NewSolanaTokenResultObjects.Value> {
+                every { owner } returns TOKEN_PROGRAM
+                every { data } returns null
+            }
+            val account = SolanaSplAccountInfo(value, PublicKey(DESTINATION_TOKEN_ACCOUNT))
+            val provider = createProvider(withdrawNetwork(Result.Success(account)))
+
+            // Act
+            val result = provider.buildWithdrawCollectiblesVault(
+                mint = USDC_MINT,
+                recipient = DESTINATION_TOKEN_ACCOUNT,
+                amount = AMOUNT,
+            )
+
+            // Assert
+            assertThat(result).isInstanceOf(Result.Failure::class.java)
+        }
+
+    @Test
     fun `GIVEN a non positive amount WHEN building withdraw THEN it fails before reading the network`() = runTest {
         // Arrange
         val provider = createProvider(absentAccount())
