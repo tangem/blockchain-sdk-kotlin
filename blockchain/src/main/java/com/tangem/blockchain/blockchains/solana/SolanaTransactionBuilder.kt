@@ -5,6 +5,7 @@ import com.tangem.blockchain.blockchains.solana.solanaj.core.createAssociatedSol
 import com.tangem.blockchain.blockchains.solana.solanaj.model.SolanaSplAccountInfo
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaComputeBudgetProgram
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgram
+import com.tangem.blockchain.collectibles.providers.solana.GachaVaultProgram
 import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.AmountType
 import com.tangem.blockchain.common.BlockchainSdkError
@@ -29,6 +30,11 @@ internal class SolanaTransactionBuilder(
 ) {
 
     private val multiplierResolver = SolanaScaledUiAmountMultiplierResolver(multiNetworkProvider)
+
+    private val supportedProgramIds = listOf(
+        Program.Id.system,
+        GachaVaultProgram.MAINNET.programId,
+    ).map { it.toBase58() }
 
     suspend fun buildUnsignedTransaction(
         destinationAddress: String,
@@ -164,7 +170,6 @@ internal class SolanaTransactionBuilder(
             }
         }
 
-        val systemProgramId = Program.Id.system.toBase58()
         val accountData = accountInfo.value.data
 
         if (SolanaTokenProgram.isTokenProgram(accountInfo.value.owner) &&
@@ -172,8 +177,8 @@ internal class SolanaTransactionBuilder(
         ) {
             // 2. detect if destination address is already a SPLToken address
             return kotlin.Result.success(destinationAccount)
-        } else if (accountInfo.value.owner == systemProgramId) {
-            // 3. if not and owner is system program -> create spl address
+        } else if (accountInfo.value.owner in supportedProgramIds) {
+            // 3. if not and owner is one of the supported programs -> create spl address
             return createAssociatedSolanaTokenAddress(
                 account = destinationAccount,
                 mint = mint,

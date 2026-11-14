@@ -138,7 +138,7 @@ internal class SolanaCollectiblesVaultProviderTest {
     @Test
     fun `GIVEN an account owned by a program WHEN building withdraw THEN it fails`() = runTest {
         // Arrange
-        val provider = createProvider(withdrawNetwork(Result.Success(recipientAccount(owner = PROGRAM_ID))))
+        val provider = createProvider(withdrawNetwork(Result.Success(recipientAccount(owner = OTHER_KEY))))
 
         // Act
         val result = provider.buildWithdrawCollectiblesVault(
