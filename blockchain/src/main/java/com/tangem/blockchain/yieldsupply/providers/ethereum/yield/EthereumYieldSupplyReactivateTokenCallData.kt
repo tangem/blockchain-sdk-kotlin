@@ -18,10 +18,13 @@ import java.math.BigInteger
  *  allowing users to resume their participation in the associated yield protocol.
  *
  *  Signature: `reactivateToken(address,uint240)`
+ *
+ *  @param isFeeRequired false for a wrapped native coin: the keeper never tops it up, so its max fee is zero
  */
 class EthereumYieldSupplyReactivateTokenCallData(
     val tokenContractAddress: String,
     private val maxNetworkFee: Amount,
+    private val isFeeRequired: Boolean = true,
 ) : SmartContractCallData {
     override val methodId: String = METHOD_ID
     override val data: ByteArray
@@ -36,7 +39,7 @@ class EthereumYieldSupplyReactivateTokenCallData(
     override fun validate(blockchain: Blockchain): Boolean {
         val feeValue = maxNetworkFee.bigIntegerValue()
         return blockchain.validateAddress(tokenContractAddress) && tokenContractAddress.isNotZeroAddress() &&
-            feeValue != null && feeValue > BigInteger.ZERO
+            feeValue != null && (feeValue > BigInteger.ZERO || !isFeeRequired && feeValue == BigInteger.ZERO)
     }
 
     companion object {

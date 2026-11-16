@@ -209,7 +209,75 @@ internal class YieldSupplyContractCallDataProviderFactoryTest {
             .isSameInstanceAs(EthereumYieldSupplyEnterWithNativeCallData)
     }
 
+    @Test
+    fun `native preparations with a zero max network fee pass validation`() = runTest {
+        val blockchain = Blockchain.Ethereum
+        val validator = EthereumTransactionValidator(blockchain)
+        val preparations = listOf(
+            YieldSupplyContractCallDataProviderFactory.getNativeDeployCallData(
+                walletAddress = OWNER,
+                wrappedNativeAddress = WRAPPED_NATIVE,
+                blockchain = blockchain,
+            ),
+            YieldSupplyContractCallDataProviderFactory.getNativeInitTokenCallData(WRAPPED_NATIVE, blockchain),
+            YieldSupplyContractCallDataProviderFactory.wrapWithUpgradeIfNeeded(
+                versionStatus = YieldModuleVersionStatus.UpgradeAvailable(
+                    currentImplementation = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    latestImplementation = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                ),
+                originalCallData = YieldSupplyContractCallDataProviderFactory.getNativeReactivateTokenCallData(
+                    wrappedNativeAddress = WRAPPED_NATIVE,
+                    blockchain = blockchain,
+                ),
+            ),
+        )
+
+        preparations.forEach { callData ->
+            val transactionData = TransactionData.Uncompiled(
+                amount = Amount(value = BigDecimal.ZERO, blockchain = blockchain),
+                fee = Fee.Common(Amount(value = BigDecimal("0.001"), blockchain = blockchain)),
+                sourceAddress = OWNER,
+                destinationAddress = "0x2222222222222222222222222222222222222222",
+                extras = EthereumTransactionExtras(callData = callData),
+            )
+            assertThat(validator.validate(transactionData).isSuccess).isTrue()
+        }
+    }
+
+    @Test
+    fun `native preparations encode the same call as token preparations with a zero max network fee`() {
+        val blockchain = Blockchain.Ethereum
+        val zeroFee = Amount(value = BigDecimal.ZERO, blockchain = blockchain)
+        val factory = YieldSupplyContractCallDataProviderFactory
+
+        val nativeDeploy = factory.getNativeDeployCallData(OWNER, WRAPPED_NATIVE, blockchain)
+        val nativeInit = factory.getNativeInitTokenCallData(WRAPPED_NATIVE, blockchain)
+        val nativeReactivate = factory.getNativeReactivateTokenCallData(WRAPPED_NATIVE, blockchain)
+
+        assertThat(nativeDeploy.data).isEqualTo(factory.getDeployCallData(OWNER, WRAPPED_NATIVE, zeroFee).data)
+        assertThat(nativeInit.data).isEqualTo(factory.getInitTokenCallData(WRAPPED_NATIVE, zeroFee).data)
+        assertThat(nativeReactivate.data).isEqualTo(factory.getReactivateTokenCallData(WRAPPED_NATIVE, zeroFee).data)
+    }
+
+    @Test
+    fun `token preparations with a zero max network fee fail validation`() {
+        val blockchain = Blockchain.Ethereum
+        val zeroFee = Amount(value = BigDecimal.ZERO, blockchain = blockchain)
+        val factory = YieldSupplyContractCallDataProviderFactory
+
+        val tokenPreparations = listOf(
+            factory.getDeployCallData(OWNER, WRAPPED_NATIVE, zeroFee),
+            factory.getInitTokenCallData(WRAPPED_NATIVE, zeroFee),
+            factory.getReactivateTokenCallData(WRAPPED_NATIVE, zeroFee),
+        )
+
+        tokenPreparations.forEach { callData -> assertThat(callData.validate(blockchain)).isFalse() }
+    }
+
     private companion object {
+        const val OWNER = "0x1111111111111111111111111111111111111111"
+        const val WRAPPED_NATIVE = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+
         // keccak256("upgradeToAndCall(address,bytes)")[:4]
         const val UPGRADE_TO_AND_CALL_SELECTOR = "4f1ef286"
     }

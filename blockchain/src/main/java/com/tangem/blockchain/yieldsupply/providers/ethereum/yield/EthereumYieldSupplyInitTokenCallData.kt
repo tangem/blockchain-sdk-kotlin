@@ -17,10 +17,13 @@ import java.math.BigInteger
  *  Call data for the method that initializes a yield token within the yield module protocol
  *
  *  Signature: `initYieldToken(address,uint240)`
+ *
+ *  @param isFeeRequired false for a wrapped native coin: the keeper never tops it up, so its max fee is zero
  */
 class EthereumYieldSupplyInitTokenCallData(
     val tokenContractAddress: String,
     private val maxNetworkFee: Amount,
+    private val isFeeRequired: Boolean = true,
 ) : SmartContractCallData {
     override val methodId: String = METHOD_ID
     override val data: ByteArray
@@ -35,7 +38,7 @@ class EthereumYieldSupplyInitTokenCallData(
     override fun validate(blockchain: Blockchain): Boolean {
         val feeValue = maxNetworkFee.bigIntegerValue()
         return blockchain.validateAddress(tokenContractAddress) && tokenContractAddress.isNotZeroAddress() &&
-            feeValue != null && feeValue > BigInteger.ZERO
+            feeValue != null && (feeValue > BigInteger.ZERO || !isFeeRequired && feeValue == BigInteger.ZERO)
     }
 
     companion object {
