@@ -6,19 +6,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Decodes the borsh body of the program's `Config` account.
- *
- * Every field is fixed-width, so unlike [GachaVaultParser] this one needs no cursor and direct offsets are safe:
+ * Decodes the borsh body of the program's `Config` account. Every field is fixed-width:
  *
  * ```
- *   8 admin(32)  40 usdc_mint(32)  72 gacha_wallet(32)  104 gacha_usdc_account(32)  136 fee_usdc_account(32)
- * 168 min_fee_bps(u16)  170 paused(bool)  171 _reserved(1)  172 allow_buyback_delegation(bool)  173 bump(u8)
- * 174 max_fee_bps(u16)
+ *   8 admin(32)  40 usdc_mint(32)  72 gacha_usdc_account(32)  104 fee_usdc_account(32)
+ * 136 min_fee_bps(u16)  138 max_fee_bps(u16)  140 paused(bool)  141 bump(u8)  142 _reserved(32)
  * ```
  *
- * Byte 171 is a legacy filler and must be skipped explicitly. It is not zero — on the live devnet account it holds a
- * 1 — so treating it as meaningful, or walking the tail relative to it, swaps [GachaConfig.isPaused] with
- * [GachaConfig.isBuybackDelegationAllowed]. The swap is silent, because today the two values are exactly 0 and 1.
+ * The discriminator is shared with older releases whose layout differs, so the layout is only valid together with
+ * [GachaVaultProgram.programId]. Size is a minimum: a compatible upgrade may append fields.
  */
 internal object GachaConfigParser {
 
@@ -26,7 +22,7 @@ internal object GachaConfigParser {
 
     private const val DISCRIMINATOR_SIZE = 8
     private const val PUBKEY_SIZE = 32
-    private const val ACCOUNT_SIZE = 176
+    private const val ACCOUNT_SIZE = 174
     private const val BYTE_MASK = 0xFF
     private const val U16_MASK = 0xFFFF
 
@@ -38,27 +34,15 @@ internal object GachaConfigParser {
         val buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         buffer.position(DISCRIMINATOR_SIZE)
 
-        val admin = buffer.readPubkey()
-        val usdcMint = buffer.readPubkey()
-        val gachaWallet = buffer.readPubkey()
-        val gachaUsdcAccount = buffer.readPubkey()
-        val feeUsdcAccount = buffer.readPubkey()
-        val minFeeBps = buffer.short.toInt() and U16_MASK
-        val isPaused = buffer.readBoolean()
-        buffer.get() // _reserved, legacy filler, holds 1 on devnet
-        val isBuybackDelegationAllowed = buffer.readBoolean()
-        val bump = buffer.get().toInt() and BYTE_MASK
-
         return GachaConfig(
-            admin = admin,
-            usdcMint = usdcMint,
-            gachaWallet = gachaWallet,
-            gachaUsdcAccount = gachaUsdcAccount,
-            feeUsdcAccount = feeUsdcAccount,
-            minFeeBps = minFeeBps,
-            isPaused = isPaused,
-            isBuybackDelegationAllowed = isBuybackDelegationAllowed,
-            bump = bump,
+            admin = buffer.readPubkey(),
+            usdcMint = buffer.readPubkey(),
+            gachaUsdcAccount = buffer.readPubkey(),
+            feeUsdcAccount = buffer.readPubkey(),
+            minFeeBps = buffer.short.toInt() and U16_MASK,
+            maxFeeBps = buffer.short.toInt() and U16_MASK,
+            isPaused = buffer.readBoolean(),
+            bump = buffer.get().toInt() and BYTE_MASK,
         )
     }
 

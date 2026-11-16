@@ -12,6 +12,7 @@ import com.tangem.blockchain.extensions.Result
 import com.tangem.blockchain.network.MultiNetworkProvider
 import com.tangem.blockchain.network.getUrlWithoutSensitiveInfo
 import com.tangem.blockchain.network.moshi
+import java.math.BigInteger
 
 @OptIn(ExperimentalStdlibApi::class)
 internal class EthereumYieldModuleAddressResolver(
@@ -48,6 +49,28 @@ internal class EthereumYieldModuleAddressResolver(
                 EthereumUtils.ZERO_ADDRESS
             }
         }
+    }
+
+    /**
+     * Throws unless the factory confirms that there is no module: at least one provider answered the zero address
+     * and none answered a real one. [resolve] returns the zero address for a failed lookup too, so it is not proof.
+     */
+    suspend fun requireAbsent(factoryContractAddress: String, callDataHex: String) {
+        val words = multiJsonRpcProvider.performRequestOnEachHost(
+            request = EthereumJsonRpcProvider::call,
+            data = EthCallObject(to = factoryContractAddress, data = callDataHex),
+        ).mapNotNull { (_, result) -> result.extractWordOrNull() }
+
+        if (words.isEmpty() || words.any { it.signum() != 0 }) {
+            throw BlockchainSdkError.Ethereum.YieldModuleAddressUnavailable()
+        }
+    }
+
+    private fun Result<JsonRPCResponse>.extractWordOrNull(): BigInteger? = try {
+        extractYieldRpcResult(stringAdapter).decodeAbiWord()
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        Logger.e(TAG, "Failed to read yield module address from provider: ${e.message}")
+        null
     }
 
     private fun logMismatch(answers: List<Pair<EthereumJsonRpcProvider, String>>) {

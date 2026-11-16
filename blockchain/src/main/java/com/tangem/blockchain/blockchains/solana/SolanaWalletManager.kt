@@ -8,6 +8,10 @@ import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTErrorMapper
 import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTTransferBuilder
 import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTTransferExtras
 import com.tangem.blockchain.blockchains.solana.nft.SolanaNFTTransferRoute
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSignedTransaction
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSimulation
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessSigning
+import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessTransactionSigner
 import com.tangem.blockchain.collectibles.CollectiblesVaultProvider
 import com.tangem.blockchain.collectibles.DefaultCollectiblesVaultProvider
 import com.tangem.blockchain.blockchains.solana.solanaj.core.SolanaTransaction
@@ -63,10 +67,12 @@ class SolanaWalletManager internal constructor(
     RentProvider,
     ScaledUiAmountProvider,
     TransactionPreparer,
-    TransactionValidator {
+    TransactionValidator,
+    SolanaGaslessTransactionSigner {
 
     private val account = PublicKey(wallet.address)
     private val networkServices = providers.map { SolanaNetworkService(it) }
+    private val gaslessSigning = SolanaGaslessSigning(wallet.publicKey)
 
     private val multiNetworkProvider: MultiNetworkProvider<SolanaNetworkService> =
         MultiNetworkProvider(networkServices, wallet.blockchain)
@@ -442,6 +448,53 @@ class SolanaWalletManager internal constructor(
         return Result.Success(signedTransactions)
     }
 
+    override suspend fun signGaslessTransaction(
+        transactionData: TransactionData,
+        feePayer: String,
+        signer: TransactionSigner,
+    ): Result<SolanaGaslessSignedTransaction> {
+        val transaction = transactionData.gaslessBytes().successOr { return it }
+        val blockhashInfo = multiNetworkProvider.performRequest { getLatestBlockhashInfo() }.successOr { return it }
+        return gaslessSigning.sign(
+            transaction = transaction,
+            feePayer = feePayer,
+            blockhashInfo = blockhashInfo,
+            signer = signer,
+        )
+    }
+
+    override suspend fun simulateGaslessTransaction(
+        transactionData: TransactionData,
+        feePayer: String,
+    ): Result<SolanaGaslessSimulation> {
+        val transaction = transactionData.gaslessBytes().successOr { return it }
+        val feePayerKey = feePayer.decodeBase58()
+            ?: return Result.Failure(BlockchainSdkError.CustomError("Fee payer is not base58"))
+        // The node substitutes its latest blockhash, so the rewrite needs none of its own
+        val rewritten = when (
+            val result = SolanaTransactionHelper.prependFeePayer(transaction, feePayerKey, ByteArray(BLOCKHASH_LENGTH))
+        ) {
+            is Result.Success -> result.data
+            // Signing would refuse the same bytes, so this is the transaction's verdict, not a failure to simulate
+            is Result.Failure -> return Result.Success(
+                SolanaGaslessSimulation.Failed(error = result.error.customMessage, logs = emptyList()),
+            )
+        }
+        val simulation = multiNetworkProvider.performRequest { simulateTransaction(rewritten) }.successOr { return it }
+        val error = simulation.err ?: return Result.Success(SolanaGaslessSimulation.Succeeded)
+        return Result.Success(
+            SolanaGaslessSimulation.Failed(error = error.toString(), logs = simulation.logs.orEmpty()),
+        )
+    }
+
+    private fun TransactionData.gaslessBytes(): Result<ByteArray> {
+        val compiled = this as? TransactionData.Compiled
+            ?: return Result.Failure(UnsupportedOperation("Gasless signing requires a compiled transaction"))
+        val transaction = (compiled.value as? TransactionData.Compiled.Data.Bytes)?.data
+            ?: return Result.Failure(UnsupportedOperation("Compiled transaction must be in bytes"))
+        return Result.Success(transaction)
+    }
+
     private fun prepareForSign(transactionData: TransactionData.Compiled): Result<ByteArray> {
         val compiledTransaction = (transactionData.value as? TransactionData.Compiled.Data.Bytes)?.data
         compiledTransaction ?: return Result.Failure(UnsupportedOperation("Compiled transaction must be in bytes"))
@@ -797,6 +850,7 @@ class SolanaWalletManager internal constructor(
 
     private companion object {
         const val MIN_ACCOUNT_DATA_SIZE = 0L
+        const val BLOCKHASH_LENGTH = 32
 
         const val ACCOUNT_METADATA_SIZE = 128L
         const val RENT_PER_EPOCH_IN_LAMPORTS = 19.055441478439427

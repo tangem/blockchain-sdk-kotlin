@@ -8,8 +8,8 @@ import org.p2p.solanaj.core.TransactionInstruction
 import org.p2p.solanaj.programs.Program
 
 /**
- * `update_vault(hot_delegate: Option<Pubkey>, per_spin_cap: Option<u64>, daily_cap: Option<u64>)` — rotates the hot
- * key and the spending caps of an existing vault.
+ * `update_vault(session_key: Option<Pubkey>, per_spin_cap: Option<u64>, daily_cap: Option<u64>)` — rotates the
+ * session key and the spending caps of an existing vault.
  */
 internal object GachaUpdateVaultInstruction {
 
@@ -18,7 +18,7 @@ internal object GachaUpdateVaultInstruction {
 
     /**
      * Accounts are listed strictly in IDL order and with the IDL writable/signer flags — only the vault being written
-     * and the cold key authorising the write. There is no payer slot: the instruction allocates nothing, so the
+     * and the owner authorising the write. There is no payer slot: the instruction allocates nothing, so the
      * transaction's own fee payer covers it.
      *
      * Every argument is optional and a null one leaves the field as it is. All three being null is a valid
@@ -26,21 +26,21 @@ internal object GachaUpdateVaultInstruction {
      *
      * The caps are validated against the merged state, so a single cap can be refused because of the other one's
      * stored value (`6004 InvalidCaps`); merging is the caller's job, where the error can be raised before signing.
-     * `per_spin_cap` cannot be set to zero, so this is not a way to freeze a vault — rotating [hotDelegate] to a key
+     * `per_spin_cap` cannot be set to zero, so this is not a way to freeze a vault — rotating [sessionKey] to a key
      * the phone does not hold is.
      */
     fun create(
         vault: PublicKey,
-        coldOwner: PublicKey,
-        hotDelegate: PublicKey?,
+        owner: PublicKey,
+        sessionKey: PublicKey?,
         perSpinCap: Long?,
         dailyCap: Long?,
     ): TransactionInstruction {
         val keys = listOf(
             AccountMeta(vault, /* isSigner = */ false, /* isWritable = */ true),
-            AccountMeta(coldOwner, /* isSigner = */ true, /* isWritable = */ false),
+            AccountMeta(owner, /* isSigner = */ true, /* isWritable = */ false),
         )
-        val transactionData = encodeUpdateVaultInstructionData(hotDelegate, perSpinCap, dailyCap)
+        val transactionData = encodeUpdateVaultInstructionData(sessionKey, perSpinCap, dailyCap)
 
         return Program.createTransactionInstruction(GachaVaultProgram.programId, keys, transactionData)
     }
@@ -52,11 +52,11 @@ internal object GachaUpdateVaultInstruction {
      * value, and dropping the tag would shift everything after it.
      */
     private fun encodeUpdateVaultInstructionData(
-        hotDelegate: PublicKey?,
+        sessionKey: PublicKey?,
         perSpinCap: Long?,
         dailyCap: Long?,
     ): ByteArray = DISCRIMINATOR + BorshWriter()
-        .option(hotDelegate) { pubkey(it) }
+        .option(sessionKey) { pubkey(it) }
         .option(perSpinCap) { u64(it) }
         .option(dailyCap) { u64(it) }
         .toByteArray()

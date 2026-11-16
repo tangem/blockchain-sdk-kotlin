@@ -22,7 +22,7 @@ internal object CollectiblesVaultProviderFactory {
         networkProvider: MultiNetworkProvider<out NetworkProvider>,
     ): CollectiblesVaultProvider = when (wallet.blockchain) {
         Blockchain.SolanaTestnet -> SolanaCollectiblesVaultProvider(
-            coldOwner = PublicKey(wallet.address),
+            owner = PublicKey(wallet.address),
             multiNetworkProvider = networkProvider as MultiNetworkProvider<SolanaNetworkService>,
         )
         else -> DefaultCollectiblesVaultProvider

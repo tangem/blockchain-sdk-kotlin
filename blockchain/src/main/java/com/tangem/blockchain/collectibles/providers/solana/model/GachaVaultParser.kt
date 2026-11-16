@@ -7,12 +7,14 @@ import java.nio.ByteOrder
 import org.p2p.solanaj.core.PublicKey
 
 /**
- * Decodes the borsh body of a `Vault` account.
+ * Decodes the borsh body of a `Vault` account. Every field is fixed-width:
  *
- * Offsets are fixed only up to byte 112. After that the two `Option<Pubkey>` fields occupy 1 byte when `None` and 33
- * when `Some`, so the tail must be walked with a cursor. Reading it at fixed offsets is not merely imprecise: the
- * unwritten tail of the account holds stale bytes from earlier writes rather than zeros, so a fixed-offset reader can
- * report a buyback that does not exist.
+ * ```
+ *   8 owner(32)  40 session_key(32)  72 per_spin_cap(u64)  80 daily_cap(u64)  88 spent_today(u64)
+ *  96 day_index(i64)  104 bump(u8)  105 _reserved(32)
+ * ```
+ *
+ * Same caveats as [GachaConfigParser]: valid only for [GachaVaultProgram.programId], size is a minimum.
  */
 internal object GachaVaultParser {
 
@@ -20,42 +22,24 @@ internal object GachaVaultParser {
 
     private const val DISCRIMINATOR_SIZE = 8
     private const val PUBKEY_SIZE = 32
-    private const val TAIL_OFFSET = 112
-    private const val SOME_TAG = 1
+    private const val ACCOUNT_SIZE = 137
 
     /** Returns null when [data] is not a `Vault` account of this program. */
     fun parse(address: PublicKey, data: ByteArray): CollectiblesVault? {
-        if (data.size <= TAIL_OFFSET) return null
+        if (data.size < ACCOUNT_SIZE) return null
         if (!data.copyOfRange(0, DISCRIMINATOR_SIZE).contentEquals(discriminator)) return null
 
         val buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         buffer.position(DISCRIMINATOR_SIZE)
 
-        val coldOwner = buffer.readPubkey()
-        val hotDelegate = buffer.readPubkey()
-        val perSpinCap = buffer.long
-        val dailyCap = buffer.long
-        val spentToday = buffer.long
-        val dayIndex = buffer.long
-        buffer.long // _reserved, legacy filler
-
-        var cursor = TAIL_OFFSET
-        val liveBuybackMint = data.readOptionalPubkey(cursor) ?: return null
-        cursor += liveBuybackMint.size
-        val liveBuybackToken = data.readOptionalPubkey(cursor) ?: return null
-        cursor += liveBuybackToken.size
-        if (cursor >= data.size) return null
-
         return CollectiblesVault(
             address = address.toBase58(),
-            coldOwner = coldOwner,
-            hotDelegate = hotDelegate,
-            perSpinCap = perSpinCap,
-            dailyCap = dailyCap,
-            spentToday = spentToday,
-            dayIndex = dayIndex,
-            liveBuybackMint = liveBuybackMint.value,
-            liveBuybackToken = liveBuybackToken.value,
+            owner = buffer.readPubkey(),
+            sessionKey = buffer.readPubkey(),
+            perSpinCap = buffer.long,
+            dailyCap = buffer.long,
+            spentToday = buffer.long,
+            dayIndex = buffer.long,
         )
     }
 
@@ -64,19 +48,4 @@ internal object GachaVaultParser {
         get(bytes)
         return PublicKey(bytes).toBase58()
     }
-
-    private fun ByteArray.readOptionalPubkey(offset: Int): OptionalPubkey? {
-        val tag = getOrNull(offset)?.toInt() ?: return null
-        if (tag != SOME_TAG) return OptionalPubkey(value = null, size = 1)
-
-        val end = offset + 1 + PUBKEY_SIZE
-        if (end > size) return null
-
-        return OptionalPubkey(
-            value = PublicKey(copyOfRange(offset + 1, end)).toBase58(),
-            size = 1 + PUBKEY_SIZE,
-        )
-    }
-
-    private data class OptionalPubkey(val value: String?, val size: Int)
 }

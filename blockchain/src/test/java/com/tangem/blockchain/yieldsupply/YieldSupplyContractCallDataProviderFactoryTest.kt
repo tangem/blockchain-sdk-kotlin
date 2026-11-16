@@ -1,15 +1,24 @@
 package com.tangem.blockchain.yieldsupply
 
 import com.google.common.truth.Truth.assertThat
+import com.tangem.blockchain.blockchains.ethereum.EthereumTransactionExtras
+import com.tangem.blockchain.blockchains.ethereum.txbuilder.EthereumTransactionValidator
 import com.tangem.blockchain.common.Amount
+import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.Token
+import com.tangem.blockchain.common.TransactionData
+import com.tangem.blockchain.common.transaction.Fee
 import com.tangem.blockchain.yieldsupply.providers.YieldModuleUpgradeUnavailableException
 import com.tangem.blockchain.yieldsupply.providers.YieldModuleVersionIndeterminateException
 import com.tangem.blockchain.yieldsupply.providers.YieldModuleVersionStatus
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyEnterCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyEnterWithNativeCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyExitNativeCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyUpgradeToAndCallCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyWithdrawCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyWithdrawNativeCallData
 import com.tangem.common.extensions.toHexString
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.math.BigDecimal
@@ -160,6 +169,44 @@ internal class YieldSupplyContractCallDataProviderFactoryTest {
         )
         assertThat(callData).isInstanceOf(EthereumYieldSupplyWithdrawCallData::class.java)
         assertThat(callData.methodId).isEqualTo("0xf3fef3a3")
+    }
+
+    @Test
+    fun `native call data factories return Yield Module V3 native calls`() {
+        val amount = Amount(value = BigDecimal("0.5"), blockchain = Blockchain.Ethereum)
+
+        assertThat(YieldSupplyContractCallDataProviderFactory.getEnterWithNativeCallData())
+            .isSameInstanceAs(EthereumYieldSupplyEnterWithNativeCallData)
+        assertThat(YieldSupplyContractCallDataProviderFactory.getExitNativeCallData())
+            .isSameInstanceAs(EthereumYieldSupplyExitNativeCallData)
+        val withdraw = YieldSupplyContractCallDataProviderFactory.getWithdrawNativeCallData(amount)
+        assertThat(withdraw).isInstanceOf(EthereumYieldSupplyWithdrawNativeCallData::class.java)
+        assertThat((withdraw as EthereumYieldSupplyWithdrawNativeCallData).amount).isEqualTo(amount)
+    }
+
+    @Test
+    fun `native deposit wrapped in upgradeToAndCall passes validation and unwraps to enterWithNative`() = runTest {
+        val blockchain = Blockchain.Ethereum
+        val wrapped = YieldSupplyContractCallDataProviderFactory.wrapWithUpgradeIfNeeded(
+            versionStatus = YieldModuleVersionStatus.UpgradeAvailable(
+                currentImplementation = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                latestImplementation = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            ),
+            originalCallData = YieldSupplyContractCallDataProviderFactory.getEnterWithNativeCallData(),
+        )
+        val transactionData = TransactionData.Uncompiled(
+            amount = Amount(value = BigDecimal("0.5"), blockchain = blockchain),
+            fee = Fee.Common(Amount(value = BigDecimal("0.001"), blockchain = blockchain)),
+            sourceAddress = "0x1111111111111111111111111111111111111111",
+            destinationAddress = "0x2222222222222222222222222222222222222222",
+            extras = EthereumTransactionExtras(callData = wrapped),
+        )
+
+        assertThat(EthereumTransactionValidator(blockchain).validate(transactionData).isSuccess).isTrue()
+        val decoded = EthereumYieldSupplyUpgradeToAndCallCallData.decode(wrapped.dataHex)
+        assertThat(decoded).isNotNull()
+        assertThat(EthereumYieldSupplyEnterWithNativeCallData.decode(decoded!!.innerCallData.dataHex))
+            .isSameInstanceAs(EthereumYieldSupplyEnterWithNativeCallData)
     }
 
     private companion object {
