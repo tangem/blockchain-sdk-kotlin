@@ -1,10 +1,16 @@
 package com.tangem.blockchain.transactionhistory.blockchains.ethereum
 
 import com.google.common.truth.Truth.assertThat
+import com.tangem.blockchain.blockchains.ethereum.gasless.GaslessExecuteCallFixture
 import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.AmountType
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.Token
+import com.tangem.common.extensions.hexToBytes
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyExitNativeCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyUpgradeToAndCallCallData
+import com.tangem.blockchain.common.smartcontract.CompiledSmartContractCallData
+import com.tangem.blockchain.common.HEX_PREFIX
 import com.tangem.blockchain.common.pagination.Page
 import com.tangem.blockchain.extensions.Result
 import com.tangem.blockchain.network.blockbook.network.BlockBookApi
@@ -34,7 +40,7 @@ class EthereumTransactionHistoryProviderTest {
         val tx = transaction(
             txHash = DELEGATION_TX_HASH,
             sender = RELAYER,
-            recipient = GASLESS_ENTRY_POINT,
+            recipient = V1_GASLESS_ENTRY_POINT,
             data = GASLESS_CALL_DATA,
             tokenTransfers = listOf(
                 tokenTransfer(from = WALLET, to = RECIPIENT, value = "3000000"),
@@ -205,7 +211,7 @@ class EthereumTransactionHistoryProviderTest {
         // cost its owner
         val tx = transaction(
             sender = RELAYER,
-            recipient = GASLESS_ENTRY_POINT,
+            recipient = V1_GASLESS_ENTRY_POINT,
             data = GASLESS_CALL_DATA,
             fees = "19190194523865",
             tokenTransfers = listOf(
@@ -391,6 +397,200 @@ class EthereumTransactionHistoryProviderTest {
     }
 
     @Test
+    fun `relayed withdrawal becomes the wallet's own call to its module with the fee it paid in a token`() = runTest {
+        val items = relayedCoinItems(relayedWithdrawal())
+
+        assertThat(items).containsExactly(
+            TransactionHistoryItem(
+                txHash = TX_HASH,
+                timestamp = 1_754_563_859_000L,
+                isOutgoing = true,
+                destinationType = TransactionHistoryItem.DestinationType.Single(
+                    TransactionHistoryItem.AddressType.Contract(GaslessExecuteCallFixture.MODULE),
+                ),
+                sourceType = TransactionHistoryItem.SourceType.Single(GaslessExecuteCallFixture.WALLET),
+                status = TransactionHistoryItem.TransactionStatus.Confirmed,
+                type = TransactionHistoryItem.TransactionType.ContractMethod(
+                    id = GaslessExecuteCallFixture.WITHDRAWAL_METHOD_ID,
+                    callData = GaslessExecuteCallFixture.WITHDRAWAL_CALL,
+                ),
+                fee = Amount(
+                    token = Token(
+                        name = "Tether USD",
+                        symbol = "USDT",
+                        contractAddress = GaslessExecuteCallFixture.FEE_TOKEN,
+                        decimals = 6,
+                    ),
+                    value = BigDecimal(RELAYED_FEE).movePointLeft(6),
+                ),
+                amount = Amount(value = BigDecimal.ZERO, blockchain = Blockchain.Ethereum, type = AmountType.Coin),
+            ),
+            TransactionHistoryItem(
+                txHash = TX_HASH,
+                timestamp = 1_754_563_859_000L,
+                isOutgoing = false,
+                destinationType = TransactionHistoryItem.DestinationType.Single(
+                    TransactionHistoryItem.AddressType.User(GaslessExecuteCallFixture.WALLET),
+                ),
+                sourceType = TransactionHistoryItem.SourceType.Single(GaslessExecuteCallFixture.MODULE),
+                status = TransactionHistoryItem.TransactionStatus.Confirmed,
+                type = TransactionHistoryItem.TransactionType.Transfer,
+                amount = Amount(
+                    value = BigDecimal(PAYOUT).movePointLeft(Blockchain.Ethereum.decimals()),
+                    blockchain = Blockchain.Ethereum,
+                    type = AmountType.Coin,
+                ),
+                fee = Amount(value = BigDecimal.ZERO, blockchain = Blockchain.Ethereum),
+            ),
+        ).inOrder()
+    }
+
+    @Test
+    fun `mainnet relayed Lending exit becomes the wallet's exit call with its USDC fee and the module payout`() =
+        runTest {
+            val exit = GaslessExecuteCallFixture.MainnetExit
+            val tx = transaction(
+                txHash = exit.TX_HASH,
+                sender = RELAYER,
+                recipient = V2_GASLESS_ENTRY_POINT,
+                data = exit.CALL_DATA,
+                internalTransfers = listOf(internalCall(from = exit.MODULE, to = exit.WALLET, value = exit.PAYOUT_WEI)),
+                tokenTransfers = listOf(
+                    tokenTransfer(
+                        from = exit.WALLET,
+                        to = exit.FEE_RECEIVER,
+                        value = exit.FEE,
+                        contract = exit.FEE_TOKEN,
+                        symbol = "USDC",
+                        name = "USD Coin",
+                    ),
+                ),
+            )
+
+            val items = relayedCoinItems(tx, wallet = exit.WALLET)
+
+            assertThat(items).containsExactly(
+                TransactionHistoryItem(
+                    txHash = exit.TX_HASH,
+                    timestamp = 1_754_563_859_000L,
+                    isOutgoing = true,
+                    destinationType = TransactionHistoryItem.DestinationType.Single(
+                        TransactionHistoryItem.AddressType.Contract(exit.MODULE),
+                    ),
+                    sourceType = TransactionHistoryItem.SourceType.Single(exit.WALLET),
+                    status = TransactionHistoryItem.TransactionStatus.Confirmed,
+                    type = TransactionHistoryItem.TransactionType.ContractMethod(
+                        id = EthereumYieldSupplyExitNativeCallData.METHOD_ID.removePrefix(HEX_PREFIX),
+                        callData = EthereumYieldSupplyExitNativeCallData.METHOD_ID,
+                    ),
+                    fee = Amount(
+                        token = Token(
+                            name = "USD Coin",
+                            symbol = "USDC",
+                            contractAddress = exit.FEE_TOKEN,
+                            decimals = 6,
+                        ),
+                        value = BigDecimal(exit.FEE).movePointLeft(6),
+                    ),
+                    amount = Amount(value = BigDecimal.ZERO, blockchain = Blockchain.Ethereum, type = AmountType.Coin),
+                ),
+                TransactionHistoryItem(
+                    txHash = exit.TX_HASH,
+                    timestamp = 1_754_563_859_000L,
+                    isOutgoing = false,
+                    destinationType = TransactionHistoryItem.DestinationType.Single(
+                        TransactionHistoryItem.AddressType.User(exit.WALLET),
+                    ),
+                    sourceType = TransactionHistoryItem.SourceType.Single(exit.MODULE),
+                    status = TransactionHistoryItem.TransactionStatus.Confirmed,
+                    type = TransactionHistoryItem.TransactionType.Transfer,
+                    amount = Amount(
+                        value = BigDecimal(exit.PAYOUT_WEI).movePointLeft(Blockchain.Ethereum.decimals()),
+                        blockchain = Blockchain.Ethereum,
+                        type = AmountType.Coin,
+                    ),
+                    fee = Amount(value = BigDecimal.ZERO, blockchain = Blockchain.Ethereum),
+                ),
+            ).inOrder()
+        }
+
+    @Test
+    fun `relayed call is read only when it is confirmed, sent to the entry point, signed by the wallet and paid it`() =
+        runTest {
+            val notRelayedCalls = mapOf(
+                "failed" to relayedWithdrawal(status = GetAddressResponse.Transaction.StatusType.FAILURE),
+                "sent elsewhere" to relayedWithdrawal(recipient = V1_GASLESS_ENTRY_POINT),
+                "signed by another wallet" to relayedWithdrawal(
+                    data = GaslessExecuteCallFixture.callData.replace(
+                        GaslessExecuteCallFixture.WALLET.removePrefix("0x"),
+                        RECIPIENT.removePrefix("0x"),
+                    ),
+                ),
+                "paid by another contract" to relayedWithdrawal(payoutFrom = RECIPIENT),
+                "not a Lending withdrawal" to relayedWithdrawal(
+                    data = GaslessExecuteCallFixture.batchCallData(
+                        calls = listOf(GaslessExecuteCallFixture.FEE_TOKEN_WITHDRAWAL_CALL),
+                    ),
+                ),
+            ).mapValues { (_, tx) ->
+                relayedCoinItems(tx).filter { it.type is TransactionHistoryItem.TransactionType.ContractMethod }
+            }
+
+            assertThat(notRelayedCalls.filterValues { it.isNotEmpty() }).isEmpty()
+        }
+
+    @Test
+    fun `relayed withdrawal with an execution error is failed together with its payout`() = runTest {
+        val items = relayedCoinItems(relayedWithdrawal(error = "execution reverted"))
+
+        assertThat(items.map { it.status }).containsExactly(
+            TransactionHistoryItem.TransactionStatus.Failed,
+            TransactionHistoryItem.TransactionStatus.Failed,
+        )
+    }
+
+    @Test
+    fun `relayed batch gives the withdrawal call wherever it stands, wrapped in the upgrade too`() = runTest {
+        val upgradedWithdrawal = EthereumYieldSupplyUpgradeToAndCallCallData(
+            newImplementation = OTHER_CONTRACT,
+            innerCallData = CompiledSmartContractCallData(
+                GaslessExecuteCallFixture.EXIT_CALL.removePrefix("0x").hexToBytes(),
+            ),
+        ).dataHex.removePrefix(HEX_PREFIX).lowercase().let { HEX_PREFIX + it }
+        val batches = mapOf(
+            "fee token call first" to listOf(
+                GaslessExecuteCallFixture.FEE_TOKEN_WITHDRAWAL_CALL,
+                GaslessExecuteCallFixture.WITHDRAWAL_CALL,
+            ),
+            "withdrawal wrapped in the module upgrade" to listOf(upgradedWithdrawal),
+        )
+
+        val actual = batches.mapValues { (_, calls) ->
+            val items = relayedCoinItems(relayedWithdrawal(data = GaslessExecuteCallFixture.batchCallData(calls)))
+            items.mapNotNull { (it.type as? TransactionHistoryItem.TransactionType.ContractMethod)?.callData }
+        }
+
+        assertThat(actual).isEqualTo(
+            mapOf(
+                "fee token call first" to listOf(GaslessExecuteCallFixture.WITHDRAWAL_CALL),
+                "withdrawal wrapped in the module upgrade" to listOf(upgradedWithdrawal),
+            ),
+        )
+    }
+
+    @Test
+    fun `relayed withdrawal without a fee transfer has a zero coin fee`() = runTest {
+        val items = relayedCoinItems(relayedWithdrawal(feeTransfers = emptyList()))
+
+        assertThat(items.first().fee).isEqualTo(Amount(value = BigDecimal.ZERO, blockchain = Blockchain.Ethereum))
+    }
+
+    @Test
+    fun `without internal transfers a relayed call is not read`() = runTest {
+        assertThat(coinItems(relayedWithdrawal(), address = GaslessExecuteCallFixture.WALLET)).isEmpty()
+    }
+
+    @Test
     fun `cancelled history state request propagates the cancellation instead of a failed state`() = runTest {
         coEvery {
             blockBookApi.getTransactions(WALLET, null, 1, TransactionHistoryRequest.FilterType.Coin)
@@ -406,17 +606,20 @@ class EthereumTransactionHistoryProviderTest {
         assertThat(error).isInstanceOf(CancellationException::class.java)
     }
 
-    private suspend fun coinItems(tx: GetAddressResponse.Transaction): List<TransactionHistoryItem> {
+    private suspend fun coinItems(
+        tx: GetAddressResponse.Transaction,
+        address: String = WALLET,
+    ): List<TransactionHistoryItem> {
         val filterType = TransactionHistoryRequest.FilterType.Coin
         val request = TransactionHistoryRequest(
-            address = WALLET,
+            address = address,
             decimals = Blockchain.Ethereum.decimals(),
             page = Page.Initial,
             pageSize = PAGE_SIZE,
             filterType = filterType,
         )
         coEvery {
-            blockBookApi.getTransactions(WALLET, null, PAGE_SIZE, filterType)
+            blockBookApi.getTransactions(address, null, PAGE_SIZE, filterType)
         } returns addressResponse(transactions = listOf(tx))
 
         return (provider.getTransactionsHistory(request) as Result.Success).data.items
@@ -456,6 +659,51 @@ class EthereumTransactionHistoryProviderTest {
 
         return (provider.getTransactionsHistory(request) as Result.Success).data.items
     }
+
+    private suspend fun relayedCoinItems(
+        tx: GetAddressResponse.Transaction,
+        wallet: String = GaslessExecuteCallFixture.WALLET,
+    ): List<TransactionHistoryItem> {
+        val request = TransactionHistoryRequest(
+            address = wallet,
+            decimals = Blockchain.Ethereum.decimals(),
+            page = Page.Initial,
+            pageSize = PAGE_SIZE,
+            filterType = TransactionHistoryRequest.FilterType.Coin,
+            shouldIncludeInternalTransfers = true,
+        )
+        coEvery { blockBookApi.getTransactions(wallet, null, PAGE_SIZE, null) } returns
+            addressResponse(transactions = listOf(tx))
+
+        return (provider.getTransactionsHistory(request) as Result.Success).data.items
+    }
+
+    /** As the node reports it: the relayer's call to the entry point, the module's payout, the fee in USDT */
+    private fun relayedWithdrawal(
+        status: GetAddressResponse.Transaction.StatusType = GetAddressResponse.Transaction.StatusType.OK,
+        recipient: String = V2_GASLESS_ENTRY_POINT,
+        data: String = GaslessExecuteCallFixture.callData,
+        payoutFrom: String = GaslessExecuteCallFixture.MODULE,
+        error: String? = null,
+        feeTransfers: List<GetAddressResponse.Transaction.TokenTransfer> = listOf(
+            tokenTransfer(
+                from = GaslessExecuteCallFixture.WALLET,
+                to = GaslessExecuteCallFixture.FEE_RECEIVER,
+                value = RELAYED_FEE,
+                contract = GaslessExecuteCallFixture.FEE_TOKEN,
+            ),
+        ),
+    ) = transaction(
+        sender = RELAYER,
+        recipient = recipient,
+        data = data,
+        status = status,
+        error = error,
+        internalTransfers = listOf(
+            internalCall(from = payoutFrom, to = GaslessExecuteCallFixture.WALLET, value = PAYOUT),
+        ),
+        tokenTransfers = feeTransfers,
+    )
 
     private fun internalCall(from: String, to: String, value: String, type: Int = 0) =
         GetAddressResponse.Transaction.EthereumSpecific.InternalTransfer(
@@ -506,6 +754,7 @@ class EthereumTransactionHistoryProviderTest {
         fees: String = "0",
         internalTransfers: List<GetAddressResponse.Transaction.EthereumSpecific.InternalTransfer>? = null,
         error: String? = null,
+        status: GetAddressResponse.Transaction.StatusType = GetAddressResponse.Transaction.StatusType.OK,
     ) = GetAddressResponse.Transaction(
         txid = txHash,
         vout = listOfNotNull(
@@ -522,7 +771,7 @@ class EthereumTransactionHistoryProviderTest {
         fees = fees,
         tokenTransfers = tokenTransfers,
         ethereumSpecific = GetAddressResponse.Transaction.EthereumSpecific(
-            status = GetAddressResponse.Transaction.StatusType.OK,
+            status = status,
             nonce = null,
             gasLimit = null,
             gasUsed = null,
@@ -581,7 +830,12 @@ class EthereumTransactionHistoryProviderTest {
         const val RECIPIENT = "0x1b6257cae4192e62b629efca21771be3d759183d"
         const val FEE_COLLECTOR = "0x0eb8d76a3895938870f70aa77a58214f27ef9aa9"
         const val RELAYER = "0x05917c2b4811e78deaa4f68f3900242acfb9beab"
-        const val GASLESS_ENTRY_POINT = "0x9a74442ad2d0c8c2ca035a6f9b6122a085e72f0f"
+        const val V1_GASLESS_ENTRY_POINT = "0x9a74442ad2d0c8c2ca035a6f9b6122a085e72f0f"
+
+        /** Lower-cased on purpose: the node reports addresses in either casing */
+        const val V2_GASLESS_ENTRY_POINT = "0xf67e35af6a18a01702e6c2f1e18a63c2fc3a528c"
+        const val PAYOUT = "500000000000000000"
+        const val RELAYED_FEE = "1500000"
         const val CONTRACT = "0xdac17f958d2ee523a2206206994597c13d831ec7"
         const val OTHER_CONTRACT = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
         const val TX_HASH = "0x37d5db34b233fded3f0a3a044cc49257c61f345c43f3e748c990e0141f3996fa"

@@ -1,5 +1,7 @@
 package com.tangem.blockchain.transactionhistory.blockchains.ethereum
 
+import com.tangem.blockchain.blockchains.ethereum.gasless.GaslessContractAddressFactory
+import com.tangem.blockchain.blockchains.ethereum.gasless.GaslessExecuteCall
 import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.AmountType
 import com.tangem.blockchain.common.Blockchain
@@ -11,6 +13,9 @@ import com.tangem.blockchain.transactionhistory.models.TransactionHistoryItem
 import com.tangem.blockchain.transactionhistory.models.TransactionHistoryItem.*
 import com.tangem.blockchain.transactionhistory.models.TransactionHistoryRequest
 import com.tangem.blockchain.transactionhistory.utils.methodIdFromRawData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyExitNativeCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyUpgradeToAndCallCallData
+import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.EthereumYieldSupplyWithdrawNativeCallData
 import com.tangem.common.extensions.guard
 import java.math.BigDecimal
 import java.util.concurrent.TimeUnit
@@ -19,6 +24,10 @@ private const val TOKEN_TRANSFER_METHOD_ID = "a9059cbb"
 private const val INTERNAL_CALL_TYPE = 0
 
 internal class EthereumTransactionHistoryItemMapper(private val blockchain: Blockchain) {
+
+    private val gaslessEntryPoint: String? by lazy {
+        GaslessContractAddressFactory(blockchain).getV2EntryPointContractAddress()
+    }
 
     fun convert(
         walletAddress: String,
@@ -36,8 +45,11 @@ internal class EthereumTransactionHistoryItemMapper(private val blockchain: Bloc
                 } else {
                     emptyList()
                 }
-                listOfNotNull(convertFromCoinTransaction(walletAddress = walletAddress, transaction = transaction)) +
-                    internal
+                // A relayed call is recognized by the coin it paid out, which only the internal transfers show
+                val call = convertFromCoinTransaction(walletAddress = walletAddress, transaction = transaction)
+                    ?: transaction.takeIf { shouldIncludeInternalTransfers }
+                        ?.let { convertFromRelayedCall(walletAddress = walletAddress, transaction = it) }
+                listOfNotNull(call) + internal
             }
             is TransactionHistoryRequest.FilterType.Contract -> {
                 val feeCollectors = gaslessFeeAddresses.mapTo(mutableSetOf(), String::lowercase)
@@ -93,6 +105,82 @@ internal class EthereumTransactionHistoryItemMapper(private val blockchain: Bloc
     }
 
     /**
+     * A Lending withdrawal sent through Smart Gas, as the wallet's own call to its yield module: the relayer is the
+     * sender, so without it the payout alone would read as coin received from a stranger.
+     *
+     * Only a confirmed transaction to the entry point is read: the entry point runs the calls only with the executor's
+     * signature, while the call data of any other transaction is whatever its sender wrote.
+     */
+    private fun convertFromRelayedCall(
+        walletAddress: String,
+        transaction: GetAddressResponse.Transaction,
+    ): TransactionHistoryItem? {
+        val entryPoint = gaslessEntryPoint ?: return null
+        if (transaction.ethereumSpecific?.status != GetAddressResponse.Transaction.StatusType.OK) return null
+        val recipient = transaction.vout.firstOrNull()?.addresses?.firstOrNull() ?: return null
+        if (!recipient.equalsIgnoreCase(entryPoint)) return null
+
+        val execute = transaction.ethereumSpecific.data?.let(GaslessExecuteCall::decode) ?: return null
+        if (!execute.executor.equalsIgnoreCase(walletAddress)) return null
+        val call = execute.calls.firstOrNull { call ->
+            call.isLendingWithdrawal() && transaction.paysCoin(from = call.target, to = walletAddress)
+        } ?: return null
+        val methodId = methodIdFromRawData(call.data) ?: return null
+
+        return TransactionHistoryItem(
+            txHash = transaction.txid,
+            timestamp = TimeUnit.SECONDS.toMillis(transaction.blockTime.toLong()),
+            isOutgoing = true,
+            destinationType = DestinationType.Single(addressType = AddressType.Contract(call.target)),
+            sourceType = SourceType.Single(address = walletAddress),
+            // The relayer's own call succeeds even when the withdrawal inside it reverts, so the trace decides
+            status = extractInternalStatus(transaction),
+            type = TransactionType.ContractMethod(id = methodId, callData = call.data),
+            fee = transaction.relayedFee(walletAddress = walletAddress, execute = execute)
+                ?: Amount(value = BigDecimal.ZERO, blockchain = blockchain),
+            amount = Amount(value = BigDecimal.ZERO, blockchain = blockchain, type = AmountType.Coin),
+        )
+    }
+
+    /** A withdrawal call may come wrapped in the module upgrade */
+    private fun GaslessExecuteCall.Call.isLendingWithdrawal(): Boolean {
+        val callData = EthereumYieldSupplyUpgradeToAndCallCallData.decode(data)?.innerCallData?.dataHex
+            ?.let { HEX_PREFIX + it.removePrefix(HEX_PREFIX) }
+            ?: data
+        return EthereumYieldSupplyWithdrawNativeCallData.decode(callData, blockchain) != null ||
+            EthereumYieldSupplyExitNativeCallData.decode(callData) != null
+    }
+
+    private fun GetAddressResponse.Transaction.paysCoin(from: String, to: String): Boolean =
+        coinCalls().any { (transfer, _) -> transfer.from.equalsIgnoreCase(from) && transfer.to.equalsIgnoreCase(to) }
+
+    private fun GetAddressResponse.Transaction.relayedFee(walletAddress: String, execute: GaslessExecuteCall): Amount? =
+        tokenTransfers.firstNotNullOfOrNull { transfer ->
+            val isFeeTransfer = transfer.from.equalsIgnoreCase(walletAddress) &&
+                transfer.to.equalsIgnoreCase(execute.feeReceiver) &&
+                transfer.contract?.equalsIgnoreCase(execute.feeToken) == true
+            transfer.takeIf { isFeeTransfer }?.toTokenAmount()
+        }
+
+    private fun GetAddressResponse.Transaction.coinCalls() = ethereumSpecific?.internalTransfers.orEmpty()
+        .filter { it.type == INTERNAL_CALL_TYPE }
+        .mapNotNull { transfer ->
+            transfer.value.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }?.let { value -> transfer to value }
+        }
+
+    private fun GetAddressResponse.Transaction.TokenTransfer.toTokenAmount(): Amount? {
+        val contract = contract ?: return null
+        val symbol = symbol ?: return null
+        val decimals = decimals ?: return null
+        val value = value?.toBigDecimalOrNull() ?: return null
+
+        return Amount(
+            token = Token(name = name ?: symbol, symbol = symbol, contractAddress = contract, decimals = decimals),
+            value = value.movePointLeft(decimals),
+        )
+    }
+
+    /**
      * A contract's CALL that moved coin of [walletAddress], as a plain transfer. The gas of the transaction was paid by
      * whoever sent it, so the item carries no fee.
      */
@@ -101,11 +189,11 @@ internal class EthereumTransactionHistoryItemMapper(private val blockchain: Bloc
         transaction: GetAddressResponse.Transaction,
     ): List<TransactionHistoryItem> {
         val status = extractInternalStatus(transaction)
-        return transaction.ethereumSpecific?.internalTransfers.orEmpty()
-            .filter { it.type == INTERNAL_CALL_TYPE }
-            .filter { it.from.equalsIgnoreCase(walletAddress) || it.to.equalsIgnoreCase(walletAddress) }
-            .mapNotNull { transfer ->
-                val value = transfer.value.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return@mapNotNull null
+        return transaction.coinCalls()
+            .filter { (transfer, _) ->
+                transfer.from.equalsIgnoreCase(walletAddress) || transfer.to.equalsIgnoreCase(walletAddress)
+            }
+            .map { (transfer, value) ->
                 TransactionHistoryItem(
                     txHash = transaction.txid,
                     timestamp = TimeUnit.SECONDS.toMillis(transaction.blockTime.toLong()),
@@ -195,21 +283,7 @@ internal class EthereumTransactionHistoryItemMapper(private val blockchain: Bloc
             val isFeeTransfer = transfer.from.equalsIgnoreCase(walletAddress) &&
                 transfer.to.lowercase() in feeCollectors &&
                 !token.contractAddress.equalsIgnoreCase(contract)
-            if (!isFeeTransfer) return@firstNotNullOfOrNull null
-
-            val symbol = transfer.symbol ?: return@firstNotNullOfOrNull null
-            val decimals = transfer.decimals ?: return@firstNotNullOfOrNull null
-            val value = transfer.value?.toBigDecimalOrNull() ?: return@firstNotNullOfOrNull null
-
-            Amount(
-                token = Token(
-                    name = transfer.name ?: symbol,
-                    symbol = symbol,
-                    contractAddress = contract,
-                    decimals = decimals,
-                ),
-                value = value.movePointLeft(decimals),
-            )
+            transfer.takeIf { isFeeTransfer }?.toTokenAmount()
         }
     }
 
