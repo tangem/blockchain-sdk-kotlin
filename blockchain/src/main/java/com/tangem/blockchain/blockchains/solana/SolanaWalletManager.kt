@@ -223,13 +223,15 @@ class SolanaWalletManager internal constructor(
     ): Result<TransactionSendResult> {
         return when (transactionData) {
             is TransactionData.Compiled -> {
-                val transactionToSend = withFreshBlockhashIfRequested(listOf(transactionData))
+                val compiledTransactions = listOf(transactionData)
+                val signed = signer.signPreparing(wallet.publicKey) { prepareCompiledForSigning(compiledTransactions) }
                     .successOr { return it }
-                    .first()
-                val startSendingTimestamp = SystemClock.elapsedRealtime()
-                val signedTransaction = prepareForSend(transactionToSend, signer, onSigned)
+                onSigned()
+
+                val transactionToSend = signed.payload.single()
+                val signedTransaction = placeSignature(transactionToSend, signed.signatures.single())
                     .successOr { return it }
-                sendTransaction(signedTransaction, transactionToSend, startSendingTimestamp)
+                sendTransaction(signedTransaction, transactionToSend)
             }
             is TransactionData.Uncompiled -> {
                 if (transactionData.isNFTTransfer()) {
@@ -246,21 +248,18 @@ class SolanaWalletManager internal constructor(
                 val ownerAccountInfo = getOwnerAccountInfo(transactionData.amount)?.successOr {
                     return it
                 }
-                val transaction = transactionBuilder.buildUnsignedTransaction(
+                val transaction = transactionBuilder.buildTransactionWithoutBlockhash(
                     destinationAddress = transactionData.destinationAddress,
                     amount = transactionData.amount,
                     ownerAccountInfo = ownerAccountInfo,
                 ).successOr { return it }
 
-                val startSendingTimestamp = SystemClock.elapsedRealtime()
-
-                val signResult = signer.sign(transaction.getSerializedMessage(), wallet.publicKey)
-                    .successOr { return Result.fromTangemSdkError(it.error) }
-                onSigned()
-
-                transaction.addSignedDataSignature(signResult)
-
-                sendTransaction(transaction.serialize(), transactionData, startSendingTimestamp)
+                signAndSend(
+                    transaction = transaction,
+                    transactionData = transactionData,
+                    signer = signer,
+                    onSigned = onSigned,
+                )
             }
         }
     }
@@ -278,11 +277,12 @@ class SolanaWalletManager internal constructor(
             return Result.Failure(BlockchainSdkError.CustomError("Transaction list is empty"))
         }
 
-        val transactionsToSend = withFreshBlockhashIfRequested(transactionDataList).successOr { return it }
-        val startSendingTimestamp = SystemClock.elapsedRealtime()
-
-        val signedTransactions = prepareForSendMultiple(transactionsToSend, signer)
+        val signed = signer.signPreparing(wallet.publicKey) { prepareCompiledForSigning(transactionDataList) }
             .successOr { return it }
+        val transactionsToSend = signed.payload
+        val signedTransactions = transactionsToSend.zip(signed.signatures).map { (transaction, signature) ->
+            placeSignature(transaction, signature).successOr { return it }
+        }
 
         val sendResults = mutableListOf<Result<TransactionSendResult>>()
 
@@ -290,7 +290,7 @@ class SolanaWalletManager internal constructor(
             val signedTx = signedTransactions.first()
             val originalTx = transactionsToSend.first()
 
-            when (val result = sendTransaction(signedTx, originalTx, startSendingTimestamp)) {
+            when (val result = sendTransaction(signedTx, originalTx)) {
                 is Result.Success -> {
                     val txHash = result.data.hash
                     wallet.addOutgoingTransaction(
@@ -313,7 +313,7 @@ class SolanaWalletManager internal constructor(
         val otherSendResults = remainingTransactionData
             .zip(remainingSignedTransactions)
             .mapIndexed { index, (originalTx, signedTx) ->
-                when (val result = sendTransaction(signedTx, originalTx, startSendingTimestamp)) {
+                when (val result = sendTransaction(signedTx, originalTx)) {
                     is Result.Success -> {
                         val txHash = result.data.hash
                         wallet.addOutgoingTransaction(transactionData = originalTx, txHash = txHash)
@@ -333,17 +333,37 @@ class SolanaWalletManager internal constructor(
         }
     }
 
-    /**
-     * Replaces the recent blockhash of every transaction that asks for it ([SolanaTransactionExtras]) with one
-     * fetched right now, so the blockhash is as young as possible when signing starts. Transactions built ahead of
-     * time (StakeKit) otherwise reach the network with a blockhash that is already most of its ~60-90s lifetime old.
-     * A durable nonce transaction never expires, so it is sent as is. Called before the send start timestamp is
-     * taken, so the RPC start delay counts from the fetch.
-     */
-    private suspend fun withFreshBlockhashIfRequested(
+    private suspend fun signAndSend(
+        transaction: SolanaTransaction,
+        transactionData: TransactionData,
+        signer: TransactionSigner,
+        onSigned: () -> Unit,
+    ): Result<TransactionSendResult> {
+        val signed = signer.signPreparing(wallet.publicKey) {
+            transactionBuilder.setLatestBlockhash(transaction)
+                .map { PreparedSigning(payload = it, hashes = listOf(it.getSerializedMessage())) }
+        }.successOr { return it }
+        onSigned()
+
+        transaction.addSignedDataSignature(signed.signatures.single())
+        return sendTransaction(transaction.serialize(), transactionData)
+    }
+
+    private suspend fun prepareCompiledForSigning(
         transactionDataList: List<TransactionData>,
-    ): Result<List<TransactionData>> {
-        if (transactionDataList.none { it.isBlockhashRefreshRequested() }) {
+    ): Result<PreparedSigning<List<TransactionData.Compiled>>> {
+        val transactions = withFreshBlockhash(transactionDataList).successOr { return it }.map { it.requireCompiled() }
+        val messages = transactions.map { transaction -> prepareForSign(transaction).successOr { return it } }
+        return Result.Success(PreparedSigning(payload = transactions, hashes = messages))
+    }
+
+    /**
+     * A transaction built ahead of time (StakeKit, DEX providers, dApps) would otherwise reach the network with a
+     * blockhash already most of its ~60-90s lifetime old. Transactions with other signers keep theirs: those
+     * signatures cover the old blockhash.
+     */
+    private suspend fun withFreshBlockhash(transactionDataList: List<TransactionData>): Result<List<TransactionData>> {
+        if (transactionDataList.none { it.isBlockhashRefreshable() }) {
             return Result.Success(transactionDataList)
         }
 
@@ -353,7 +373,7 @@ class SolanaWalletManager internal constructor(
             ?: return Result.Failure(BlockchainSdkError.CustomError("Failed to decode Solana blockhash"))
 
         val refreshed = transactionDataList.map { transactionData ->
-            if (transactionData.isBlockhashRefreshRequested()) {
+            if (transactionData.isBlockhashRefreshable()) {
                 replaceRecentBlockhash(transactionData.requireCompiled(), blockhash).successOr { return it }
             } else {
                 transactionData
@@ -362,9 +382,12 @@ class SolanaWalletManager internal constructor(
         return Result.Success(refreshed)
     }
 
-    private fun TransactionData.isBlockhashRefreshRequested(): Boolean {
-        val extras = (this as? TransactionData.Compiled)?.extras as? SolanaTransactionExtras
-        return extras?.shouldRefreshRecentBlockhash == true
+    private fun TransactionData.isBlockhashRefreshable(): Boolean {
+        val transaction = ((this as? TransactionData.Compiled)?.value as? TransactionData.Compiled.Data.Bytes)?.data
+            ?: return false
+        return SolanaTransactionHelper.requiredSignerCount(transaction) == 1 &&
+            SolanaTransactionHelper.isRequiredSigner(transaction, wallet.publicKey.blockchainKey) &&
+            !SolanaTransactionHelper.usesDurableNonce(transaction)
     }
 
     private fun replaceRecentBlockhash(
@@ -373,34 +396,21 @@ class SolanaWalletManager internal constructor(
     ): Result<TransactionData.Compiled> {
         val original = (transactionData.value as? TransactionData.Compiled.Data.Bytes)?.data
             ?: return Result.Failure(UnsupportedOperation("Compiled transaction must be in bytes"))
+        // The wallet is the only signer, so a pre-filled slot is its own and gets overwritten on signing anyway
+        val unsigned = SolanaTransactionHelper.clearSignatures(original).successOr { return it }
 
-        return when (val result = SolanaTransactionHelper.replaceRecentBlockhash(original, blockhash)) {
-            is Result.Success -> Result.Success(
-                transactionData.copy(value = TransactionData.Compiled.Data.Bytes(result.data)),
-            )
-            is Result.Failure -> if (result.error == BlockchainSdkError.Solana.DurableNonceTransaction) {
-                Result.Success(transactionData)
-            } else {
-                result
-            }
-        }
+        return SolanaTransactionHelper.replaceRecentBlockhash(unsigned, blockhash)
+            .map { transactionData.copy(value = TransactionData.Compiled.Data.Bytes(it)) }
     }
 
     override suspend fun prepareForSend(
         transactionData: TransactionData,
         signer: TransactionSigner,
-    ): Result<ByteArray> = prepareForSend(transactionData, signer, onSigned = {})
-
-    private suspend fun prepareForSend(
-        transactionData: TransactionData,
-        signer: TransactionSigner,
-        onSigned: () -> Unit,
     ): Result<ByteArray> {
         val compiledTransaction = transactionData.requireCompiled()
         val transactionToSign = prepareForSign(compiledTransaction).successOr { return it }
         val signResult = signer.sign(transactionToSign, wallet.publicKey)
             .successOr { return Result.fromTangemSdkError(it.error) }
-        onSigned()
 
         val signedTransaction = placeSignature(
             transactionData = compiledTransaction,
@@ -584,13 +594,12 @@ class SolanaWalletManager internal constructor(
     private suspend fun sendTransaction(
         signedTransaction: ByteArray,
         transactionData: TransactionData,
-        startSendingTimestamp: Long,
     ): Result<TransactionSendResult> {
         val sendResults = coroutineScope {
             multiNetworkProvider.providers
                 .map { provider ->
                     async {
-                        provider.sendTransaction(signedTransaction, startSendingTimestamp)
+                        provider.sendTransaction(signedTransaction)
                     }
                 }
                 .awaitAll()
@@ -874,15 +883,19 @@ class SolanaWalletManager internal constructor(
         signer: TransactionSigner,
         onSigned: () -> Unit,
     ): Result<TransactionSendResult> {
-        val transaction = buildNFTTransaction(route).successOr { return it }
+        val transaction = transactionBuilder.buildTransactionWithoutBlockhash(
+            instructions = route.instructions,
+            computeUnitLimit = route.computeUnitLimit,
+            computeUnitPrice = SolanaTransactionBuilder.DEFAULT_CU_PRICE,
+        )
 
-        val startSendingTimestamp = SystemClock.elapsedRealtime()
-        val signResult = signer.sign(transaction.getSerializedMessage(), wallet.publicKey)
-            .successOr { return Result.fromTangemSdkError(it.error) }
-        onSigned()
-        transaction.addSignedDataSignature(signResult)
-
-        return when (val result = sendTransaction(transaction.serialize(), transactionData, startSendingTimestamp)) {
+        val result = signAndSend(
+            transaction = transaction,
+            transactionData = transactionData,
+            signer = signer,
+            onSigned = onSigned,
+        )
+        return when (result) {
             is Result.Success -> result
             is Result.Failure -> if (route.isCore) {
                 Result.Failure(SolanaNFTErrorMapper.mapCoreError(result.error))

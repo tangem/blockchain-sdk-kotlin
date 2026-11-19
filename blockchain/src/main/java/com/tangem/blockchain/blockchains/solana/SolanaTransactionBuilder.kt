@@ -41,6 +41,16 @@ internal class SolanaTransactionBuilder(
         amount: Amount,
         ownerAccountInfo: Pair<SolanaSplAccountInfo, SolanaTokenProgram.ID>?,
     ): Result<SolanaTransaction> {
+        val transaction = buildTransactionWithoutBlockhash(destinationAddress, amount, ownerAccountInfo)
+            .successOr { return it }
+        return setLatestBlockhash(transaction)
+    }
+
+    suspend fun buildTransactionWithoutBlockhash(
+        destinationAddress: String,
+        amount: Amount,
+        ownerAccountInfo: Pair<SolanaSplAccountInfo, SolanaTokenProgram.ID>?,
+    ): Result<SolanaTransaction> {
         val amountToSend = amount.value ?: return Result.Failure(BlockchainSdkError.FailedToBuildTx)
 
         return when (amount.type) {
@@ -63,18 +73,24 @@ internal class SolanaTransactionBuilder(
         computeUnitLimit: Int,
         computeUnitPrice: Long,
     ): Result<SolanaTransaction> {
-        val recentBlockHash = multiNetworkProvider.performRequest {
-            getLatestBlockhashInfo()
-        }.successOr { return Result.Failure(it.error) }.blockhash
+        return setLatestBlockhash(buildTransactionWithoutBlockhash(instructions, computeUnitLimit, computeUnitPrice))
+    }
 
-        val transaction = SolanaTransaction(account).apply {
-            addInstruction(SolanaComputeBudgetProgram.setComputeUnitPrice(microLamports = computeUnitPrice))
-            addInstruction(SolanaComputeBudgetProgram.setComputeUnitLimit(units = computeUnitLimit))
+    fun buildTransactionWithoutBlockhash(
+        instructions: List<TransactionInstruction>,
+        computeUnitLimit: Int,
+        computeUnitPrice: Long,
+    ): SolanaTransaction = SolanaTransaction(account).apply {
+        addInstruction(SolanaComputeBudgetProgram.setComputeUnitPrice(microLamports = computeUnitPrice))
+        addInstruction(SolanaComputeBudgetProgram.setComputeUnitLimit(units = computeUnitLimit))
+        instructions.forEach(::addInstruction)
+    }
 
-            instructions.forEach(::addInstruction)
-            setRecentBlockHash(recentBlockHash)
-        }
-
+    suspend fun setLatestBlockhash(transaction: SolanaTransaction): Result<SolanaTransaction> {
+        val recentBlockHash = multiNetworkProvider.performRequest { getLatestBlockhashInfo() }
+            .successOr { return it }
+            .blockhash
+        transaction.setRecentBlockHash(recentBlockHash)
         return Result.Success(transaction)
     }
 
@@ -84,17 +100,19 @@ internal class SolanaTransactionBuilder(
         }
     }
 
-    private suspend fun buildUnsignedCoinTransaction(
+    private fun buildUnsignedCoinTransaction(
         destinationAddress: String,
         amount: BigDecimal,
     ): Result<SolanaTransaction> {
         val destinationAccount = PublicKey(destinationAddress)
         val lamports = SolanaValueConverter.toLamports(amount)
 
-        return buildUnsignedTransaction(
-            instructions = listOf(SystemProgram.transfer(account, destinationAccount, lamports)),
-            computeUnitLimit = DEFAULT_CU_LIMIT,
-            computeUnitPrice = DEFAULT_CU_PRICE,
+        return Result.Success(
+            buildTransactionWithoutBlockhash(
+                instructions = listOf(SystemProgram.transfer(account, destinationAccount, lamports)),
+                computeUnitLimit = DEFAULT_CU_LIMIT,
+                computeUnitPrice = DEFAULT_CU_PRICE,
+            ),
         )
     }
 
@@ -140,11 +158,6 @@ internal class SolanaTransactionBuilder(
                 token = token,
                 amount = adjustedAmount,
             ).successOr { return Result.Failure(it.error) }
-
-            val recentBlockHash = multiNetworkProvider.performRequest {
-                getLatestBlockhashInfo()
-            }.successOr { return it }.blockhash
-            setRecentBlockHash(recentBlockHash)
         }
 
         return Result.Success(transaction)

@@ -1,6 +1,5 @@
 package com.tangem.blockchain.collectibles.providers.solana
 
-import android.os.SystemClock
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionBuilder
 import com.tangem.blockchain.blockchains.solana.SolanaNetworkService
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionHelper
@@ -262,7 +261,6 @@ internal class SolanaCollectiblesVaultProvider(
             memo = memo,
         ).successOr { return it }
 
-        val startSendingTimestamp = SystemClock.elapsedRealtime()
         val signature = signer(transaction.getSerializedMessage()).successOr { return it }
         val signedTransaction = SolanaTransactionHelper.putSignature(
             transaction = transaction.getUnsignedWireBytes(),
@@ -271,7 +269,7 @@ internal class SolanaCollectiblesVaultProvider(
         ).successOr { return it }
 
         return multiNetworkProvider
-            .performRequest { sendTransaction(signedTransaction, startSendingTimestamp) }
+            .performRequest { sendTransaction(signedTransaction) }
             .map(::TransactionSendResult)
     }
 

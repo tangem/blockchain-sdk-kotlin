@@ -56,7 +56,6 @@ internal class SolanaProvidersBuilder(
         return config.blinkApiKey?.letNotBlank { blinkApiKey ->
             SolanaRpcClient(
                 baseUrl = "https://sol.blinklabs.xyz/v1/$blinkApiKey",
-                skipPreflight = true,
                 httpInterceptors = createLoggingInterceptors(),
             )
         }

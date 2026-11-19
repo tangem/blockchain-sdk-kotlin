@@ -16,7 +16,7 @@ import org.p2p.solanaj.ws.listeners.NotificationEventListener
 /**
 [REDACTED_AUTHOR]
  */
-internal class SolanaRpcApi(rpcClient: RpcClient, val skipPreflight: Boolean = false) : RpcApi(rpcClient) {
+internal class SolanaRpcApi(rpcClient: RpcClient) : RpcApi(rpcClient) {
 
     @Deprecated("Use signAndSendTransaction instead")
     @Throws(UnsupportedOperationException::class)
@@ -50,8 +50,8 @@ internal class SolanaRpcApi(rpcClient: RpcClient, val skipPreflight: Boolean = f
     fun sendSignedTransaction(
         signedTransaction: ByteArray,
         maxRetries: Int = 12,
-        skipPreflight: Boolean? = null,
-        commitment: Commitment = Commitment.FINALIZED,
+        skipPreflight: Boolean = false,
+        preflightCommitment: Commitment = Commitment.CONFIRMED,
     ): String {
         val base64Trx = Base64.encodeToString(signedTransaction, Base64.NO_WRAP)
         val params = buildList {
@@ -60,8 +60,9 @@ internal class SolanaRpcApi(rpcClient: RpcClient, val skipPreflight: Boolean = f
             val additionalParams = buildMap<String, Any> {
                 this["encoding"] = "base64"
                 this["maxRetries"] = maxRetries
-                this["skipPreflight"] = skipPreflight ?: this@SolanaRpcApi.skipPreflight
-                this["commitment"] = commitment.value
+                this["skipPreflight"] = skipPreflight
+                // Blockhashes are fetched at `confirmed`; a `finalized` preflight would not know them yet
+                this["preflightCommitment"] = preflightCommitment.value
             }
             add(additionalParams)
         }

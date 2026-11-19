@@ -359,6 +359,23 @@ object SolanaTransactionHelper {
         }
     }
 
+    fun clearSignatures(transaction: ByteArray): Result<ByteArray> {
+        return try {
+            val parsed = parse(transaction)
+            val signaturesEnd = parsed.signaturesOffset + parsed.signatures.size * SIGNATURE_LENGTH
+            Result.Success(transaction.copyOf().apply { fill(0, parsed.signaturesOffset, signaturesEnd) })
+        } catch (e: BlockchainSdkError) {
+            Result.Failure(e)
+        } catch (e: Exception) {
+            Result.Failure(BlockchainSdkError.CustomError("Failed to clear Solana signatures: ${e.message}"))
+        }
+    }
+
+    /** Returns `false` for a malformed transaction. Never throws. */
+    fun usesDurableNonce(transaction: ByteArray): Boolean = runCatching {
+        messageLayout(transaction).hasDurableNonce
+    }.getOrDefault(false)
+
     /**
      * Whether [signerPublicKey] owns a signature slot in [transaction], i.e. whether [putSignature] would accept it.
      * Returns `false` for a malformed transaction. Never throws.
