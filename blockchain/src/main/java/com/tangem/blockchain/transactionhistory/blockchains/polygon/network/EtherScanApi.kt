@@ -7,7 +7,7 @@ internal interface EtherScanApi {
 
     @GET("api")
     suspend fun getCoinTransactionHistory(
-        @Query("chainid") chainId: Int,
+        @Query("chainid") chainId: Long,
         @Query("address") address: String,
         @Query("page") page: Int,
         @Query("offset") offset: Int,
@@ -22,7 +22,7 @@ internal interface EtherScanApi {
     @Suppress("LongParameterList")
     @GET("api")
     suspend fun getTokenTransactionHistory(
-        @Query("chainid") chainId: Int,
+        @Query("chainid") chainId: Long,
         @Query("address") address: String,
         @Query("page") page: Int,
         @Query("offset") offset: Int,
@@ -38,7 +38,7 @@ internal interface EtherScanApi {
     @Suppress("LongParameterList")
     @GET("api")
     suspend fun getInternalTransactionHistory(
-        @Query("chainid") chainId: Int,
+        @Query("chainid") chainId: Long,
         @Query("address") address: String,
         @Query("page") page: Int,
         @Query("offset") offset: Int,
@@ -52,7 +52,7 @@ internal interface EtherScanApi {
 
     @GET("api")
     suspend fun getTransactionByHash(
-        @Query("chainid") chainId: Int,
+        @Query("chainid") chainId: Long,
         @Query("txhash") txHash: String,
         @Query("apikey") apiKey: String,
         @Query("action") action: String = "eth_getTransactionByHash",

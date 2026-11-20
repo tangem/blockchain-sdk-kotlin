@@ -3,6 +3,10 @@ package com.tangem.blockchain.common
 /**
  * Blockchain feature toggles
  *
+ * @property isYieldBalanceSeparated when true, token balances are the plain ERC-20 `balanceOf` of the wallet even if
+ * yield is active, so funds supplied through the Yield Module are no longer folded into the token amount. The supplied
+ * position must then be read separately via [com.tangem.blockchain.yieldsupply.YieldSupplyProvider].
+ *
 [REDACTED_AUTHOR]
  */
 class BlockchainFeatureToggles(
@@ -17,4 +21,5 @@ class BlockchainFeatureToggles(
     val isMonadEnabled: Boolean = false,
     val isYieldModuleV3Enabled: Boolean = false,
     val isSolanaCoreNftEnabled: Boolean = false,
+    val isYieldBalanceSeparated: Boolean = false,
 )

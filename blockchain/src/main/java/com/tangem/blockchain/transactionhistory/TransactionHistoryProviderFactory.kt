@@ -74,7 +74,11 @@ internal object TransactionHistoryProviderFactory {
             Blockchain.ElectroneumTestnet,
             -> createElectroneumExplorerProvider(blockchain)
 
+            Blockchain.Zeniq -> createZeniqExplorerProvider(blockchain)
+
             Blockchain.Onyx, Blockchain.OnyxTestnet -> createOnyxExplorerProvider(blockchain)
+
+            Blockchain.Ink, Blockchain.InkTestnet -> createInkExplorerProvider(blockchain)
 
             else -> DefaultTransactionHistoryProvider
         }
@@ -116,6 +120,7 @@ internal object TransactionHistoryProviderFactory {
             Blockchain.Sonic,
             Blockchain.XDC,
             Blockchain.BSC,
+            Blockchain.Katana,
             -> true
             else -> false
         }
@@ -198,6 +203,14 @@ internal object TransactionHistoryProviderFactory {
         )
     }
 
+    private fun createZeniqExplorerProvider(blockchain: Blockchain): TransactionHistoryProvider {
+        return EtherscanTransactionHistoryProvider(
+            blockchain = blockchain,
+            api = createRetrofitInstance("https://zeniqscan.com/").create(EtherScanApi::class.java),
+            etherscanApiKey = "",
+        )
+    }
+
     private fun createElectroneumExplorerProvider(blockchain: Blockchain): TransactionHistoryProvider {
         val baseUrl = if (blockchain.isTestnet()) {
             "https://testnet-blockexplorer.electroneum.com/"
@@ -216,6 +229,19 @@ internal object TransactionHistoryProviderFactory {
             "https://testnet.explorer.goliath.net/"
         } else {
             "https://explorer.onyx.org/"
+        }
+        return EtherscanTransactionHistoryProvider(
+            blockchain = blockchain,
+            api = createRetrofitInstance(baseUrl).create(EtherScanApi::class.java),
+            etherscanApiKey = "",
+        )
+    }
+
+    private fun createInkExplorerProvider(blockchain: Blockchain): TransactionHistoryProvider {
+        val baseUrl = if (blockchain.isTestnet()) {
+            "https://explorer-sepolia.inkonchain.com/"
+        } else {
+            "https://explorer.inkonchain.com/"
         }
         return EtherscanTransactionHistoryProvider(
             blockchain = blockchain,

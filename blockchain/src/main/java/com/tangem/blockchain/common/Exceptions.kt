@@ -133,6 +133,12 @@ sealed class BlockchainSdkError(
 
         data object GaslessUnexpectedSigners :
             Solana(29, "Gasless transaction must be signed only by the fee payer and the wallet")
+
+        data object GaslessInstructionExcluded :
+            Solana(30, "Transaction contains an instruction that must not go through gasless")
+
+        data object GaslessLookupAccountNotFound :
+            Solana(31, "Account of a sponsored instruction is missing from its address lookup table")
     }
 
     sealed class Polkadot(

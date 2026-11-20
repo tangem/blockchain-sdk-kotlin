@@ -186,7 +186,7 @@ internal class EtherscanInternalTransfersLoader(
     private fun TransactionHistoryItem.isCoinHistoryItem(): Boolean =
         !shouldExcludeFromHistory(filterType = TransactionHistoryRequest.FilterType.Coin, item = this)
 
-    private fun chainId(): Int = requireNotNull(blockchain.getChainId()) { "chainId must not be null" }
+    private fun chainId(): Long = requireNotNull(blockchain.getChainId()) { "chainId must not be null" }
 
     /** A CALL that moved coin of [walletAddress]; the gas was paid by whoever sent the transaction */
     private fun EtherscanInternalTransaction.toHistoryItem(walletAddress: String): TransactionHistoryItem? {

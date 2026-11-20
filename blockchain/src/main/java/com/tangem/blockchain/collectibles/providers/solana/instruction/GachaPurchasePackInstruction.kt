@@ -30,6 +30,7 @@ internal object GachaPurchasePackInstruction {
      */
     @Suppress("LongParameterList")
     fun create(
+        programId: PublicKey,
         config: PublicKey,
         vault: PublicKey,
         sessionKey: PublicKey,
@@ -57,6 +58,6 @@ internal object GachaPurchasePackInstruction {
             .string(memo)
             .toByteArray()
 
-        return Program.createTransactionInstruction(GachaVaultProgram.programId, keys, data)
+        return Program.createTransactionInstruction(programId, keys, data)
     }
 }

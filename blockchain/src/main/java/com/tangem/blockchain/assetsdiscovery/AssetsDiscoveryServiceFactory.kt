@@ -95,6 +95,8 @@ import com.tangem.blockchain.blockchains.adi.AdiProvidersBuilder
 import com.tangem.blockchain.blockchains.arc.ArcProvidersBuilder
 import com.tangem.blockchain.blockchains.electroneum.ElectroneumProvidersBuilder
 import com.tangem.blockchain.blockchains.igra.IgraProvidersBuilder
+import com.tangem.blockchain.blockchains.katana.KatanaProvidersBuilder
+import com.tangem.blockchain.blockchains.ink.InkProvidersBuilder
 import com.tangem.blockchain.blockchains.onyx.OnyxProvidersBuilder
 import com.tangem.blockchain.blockchains.plasma.PlasmaProvidersBuilder
 import com.tangem.blockchain.blockchains.publicmasterpiece.PublicMasterpieceProvidersBuilder
@@ -121,8 +123,10 @@ import com.tangem.blockchain.blockchains.tron.TronProvidersBuilder
 import com.tangem.blockchain.blockchains.tron.network.TronNetworkService
 import com.tangem.blockchain.blockchains.vechain.VeChainProvidersBuilder
 import com.tangem.blockchain.blockchains.xdc.XDCProvidersBuilder
+import com.tangem.blockchain.blockchains.xlayer.XLayerProvidersBuilder
 import com.tangem.blockchain.blockchains.xrp.XRPProvidersBuilder
 import com.tangem.blockchain.blockchains.xrp.network.XrpNetworkService
+import com.tangem.blockchain.blockchains.zeniq.ZeniqProvidersBuilder
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.BlockchainSdkConfig
 import com.tangem.blockchain.common.Wallet
@@ -183,9 +187,11 @@ import com.tangem.blockchain.network.MultiNetworkProvider
  * | Gnosis           | coins + tokens   |
  * | Hyperliquid      | coins            |
  * | Igra             | coins + tokens   |
+ * | Ink              | coins + tokens   |
  * | InternetComputer | coins            |
  * | Joystream        | coins            |
  * | Kaspa            | coins            |
+ * | Katana           | coins + tokens   |
  * | Kava             | coins            |
  * | Koinos           | coins            |
  * | Kusama           | coins            |
@@ -234,8 +240,10 @@ import com.tangem.blockchain.network.MultiNetworkProvider
  * | VanarChain       | coins            |
  * | VeChain          | coins            |
  * | XDC              | coins            |
+ * | XLayer           | coins + tokens   |
  * | Xodex            | coins            |
  * | XRP              | coins + tokens   |
+ * | Zeniq            | coins            |
  * | ZkLinkNova       | coins            |
  * | ZkSyncEra        | coins            |
  *
@@ -282,6 +290,22 @@ class AssetsDiscoveryServiceFactory(
             Blockchain.PublicMasterpiece -> createDefaultEvmDiscoveryService(
                 blockchain = blockchain,
                 providers = PublicMasterpieceProvidersBuilder(types, config).build(blockchain),
+            )
+            Blockchain.Zeniq -> createDefaultEvmDiscoveryService(
+                blockchain = blockchain,
+                providers = ZeniqProvidersBuilder(types, config).build(blockchain),
+            )
+            Blockchain.Katana, Blockchain.KatanaTestnet -> createDefaultEvmDiscoveryService(
+                blockchain = blockchain,
+                providers = KatanaProvidersBuilder(types, config).build(blockchain),
+            )
+            Blockchain.XLayer, Blockchain.XLayerTestnet -> createDefaultEvmDiscoveryService(
+                blockchain = blockchain,
+                providers = XLayerProvidersBuilder(types, config).build(blockchain),
+            )
+            Blockchain.Ink, Blockchain.InkTestnet -> createDefaultEvmDiscoveryService(
+                blockchain = blockchain,
+                providers = InkProvidersBuilder(types, config).build(blockchain),
             )
             Blockchain.Alephium, Blockchain.AlephiumTestnet -> {
                 val networkService = AlephiumNetworkService(

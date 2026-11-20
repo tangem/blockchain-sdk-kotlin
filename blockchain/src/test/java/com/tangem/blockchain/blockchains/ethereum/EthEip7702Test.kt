@@ -15,7 +15,7 @@ class EthEip7702Test {
     @Test
     fun testBasicAuthorizationEncoding() {
         // Test basic authorization with known values
-        val chainId = 1 // Ethereum mainnet
+        val chainId = 1L // Ethereum mainnet
         val contractAddress = "0x1234567890123456789012345678901234567890"
         val nonce = BigInteger.ZERO
 
@@ -34,7 +34,7 @@ class EthEip7702Test {
 
     @Test
     fun testAuthorizationWithNonZeroNonce() {
-        val chainId = 1
+        val chainId = 1L
         val contractAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
         val nonce = BigInteger.valueOf(42)
 
@@ -49,7 +49,7 @@ class EthEip7702Test {
 
     @Test
     fun testAuthorizationWithLargeChainId() {
-        val chainId = 137 // Polygon mainnet
+        val chainId = 137L // Polygon mainnet
         val contractAddress = "0x0000000000000000000000000000000000000001"
         val nonce = BigInteger.ONE
 
@@ -64,7 +64,7 @@ class EthEip7702Test {
 
     @Test
     fun testAuthorizationWithLargeNonce() {
-        val chainId = 1
+        val chainId = 1L
         val contractAddress = "0xffffffffffffffffffffffffffffffffffffffff"
         val nonce = BigInteger("999999999999999999999999")
 
@@ -79,7 +79,7 @@ class EthEip7702Test {
 
     @Test
     fun testDifferentAddressesProduceDifferentHashes() {
-        val chainId = 1
+        val chainId = 1L
         val nonce = BigInteger.ZERO
 
         val hash1 = EthEip7702Util.encodeAuthorizationForSigning(
@@ -101,7 +101,7 @@ class EthEip7702Test {
 
     @Test
     fun testDifferentNoncesProduceDifferentHashes() {
-        val chainId = 1
+        val chainId = 1L
         val contractAddress = "0x1234567890123456789012345678901234567890"
 
         val hash1 = EthEip7702Util.encodeAuthorizationForSigning(
@@ -145,7 +145,7 @@ class EthEip7702Test {
 
     @Test
     fun testSameParametersProduceSameHash() {
-        val chainId = 1
+        val chainId = 1L
         val contractAddress = "0x1234567890123456789012345678901234567890"
         val nonce = BigInteger.valueOf(100)
 
@@ -168,7 +168,7 @@ class EthEip7702Test {
 
     @Test
     fun testAddressWithoutPrefix() {
-        val chainId = 1
+        val chainId = 1L
         val contractAddressWithPrefix = "0x1234567890123456789012345678901234567890"
         val contractAddressWithoutPrefix = "1234567890123456789012345678901234567890"
         val nonce = BigInteger.ZERO
@@ -192,7 +192,7 @@ class EthEip7702Test {
 
     @Test(expected = IllegalArgumentException::class)
     fun testInvalidAddressLength() {
-        val chainId = 1
+        val chainId = 1L
         val invalidAddress = "0x1234" // Too short
         val nonce = BigInteger.ZERO
 
@@ -207,7 +207,7 @@ class EthEip7702Test {
     fun testRealWorldScenario() {
         val expectedHash = "05BFD67D791161EC62068619AC58BA0F7900E29432C6D5A431811CFA7C93EF0C"
         // Simulate real-world gasless contract authorization
-        val chainId = 137 // Polygon mainnet
+        val chainId = 137L // Polygon mainnet
         val gaslessContractAddress = "0x2Bfd00f7D053E7a665d1767f08c5a57B3F52Ec89"
         val userNonce = BigInteger.valueOf(5)
 
@@ -224,7 +224,7 @@ class EthEip7702Test {
 
     @Test
     fun testZeroAddress() {
-        val chainId = 1
+        val chainId = 1L
         val zeroAddress = "0x0000000000000000000000000000000000000000"
         val nonce = BigInteger.ZERO
 
@@ -239,7 +239,7 @@ class EthEip7702Test {
 
     @Test
     fun testMaxAddress() {
-        val chainId = 1
+        val chainId = 1L
         val maxAddress = "0xffffffffffffffffffffffffffffffffffffffff"
         val nonce = BigInteger.ZERO
 
@@ -255,7 +255,7 @@ class EthEip7702Test {
     @Test
     fun testDeterministicEncoding() {
         // Test that the encoding is deterministic across multiple calls
-        val chainId = 11155111 // Sepolia testnet
+        val chainId = 11155111L // Sepolia testnet
         val contractAddress = "0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF"
         val nonce = BigInteger.valueOf(12345)
 

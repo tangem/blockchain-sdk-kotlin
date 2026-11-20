@@ -3,7 +3,7 @@ package com.tangem.blockchain.blockchains.ethereum.models
 import java.math.BigInteger
 
 data class EIP7702AuthorizationData(
-    val chainId: Int,
+    val chainId: Long,
     val nonce: BigInteger,
     val data: ByteArray,
     val executorAddress: String,
@@ -23,7 +23,7 @@ data class EIP7702AuthorizationData(
     }
 
     override fun hashCode(): Int {
-        var result = chainId
+        var result = chainId.hashCode()
         result = 31 * result + nonce.hashCode()
         result = 31 * result + data.contentHashCode()
         result = 31 * result + executorAddress.hashCode()

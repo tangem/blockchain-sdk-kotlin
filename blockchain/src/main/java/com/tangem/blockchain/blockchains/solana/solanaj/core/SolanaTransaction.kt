@@ -31,7 +31,24 @@ class SolanaTransaction(
         return serializedMessage
     }
 
+    /**
+     * Wire bytes with every signature slot empty: solanaj serializes only signatures it already holds, so the slots
+     * are reserved by hand. Their count is the first byte of the header — true for the legacy messages the builder
+     * compiles, not for v0, which opens with a `0x80` prefix.
+     */
+    fun getUnsignedWireBytes(): ByteArray {
+        val message = getSerializedMessage()
+        val signatureCount = message.first().toInt() and BYTE_MASK
+
+        return byteArrayOf(signatureCount.toByte()) + ByteArray(signatureCount * SIGNATURE_LENGTH) + message
+    }
+
     fun addSignedDataSignature(signedSignature: ByteArray) {
         signatures.add(Base58.encode(signedSignature))
+    }
+
+    private companion object {
+        const val SIGNATURE_LENGTH = 64
+        const val BYTE_MASK = 0xFF
     }
 }

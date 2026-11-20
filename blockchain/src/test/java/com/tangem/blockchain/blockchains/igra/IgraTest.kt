@@ -30,10 +30,10 @@ internal class IgraTest {
 
     @Test
     fun `Igra has correct chain ID`() {
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Igra }?.id).isEqualTo(38833)
-        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.IgraTestnet }?.id).isEqualTo(38836)
-        Truth.assertThat(Blockchain.Igra.getChainId()).isEqualTo(38833)
-        Truth.assertThat(Blockchain.IgraTestnet.getChainId()).isEqualTo(38836)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.Igra }?.id).isEqualTo(38833L)
+        Truth.assertThat(Chain.entries.find { it.blockchain == Blockchain.IgraTestnet }?.id).isEqualTo(38836L)
+        Truth.assertThat(Blockchain.Igra.getChainId()).isEqualTo(38833L)
+        Truth.assertThat(Blockchain.IgraTestnet.getChainId()).isEqualTo(38836L)
     }
 
     @Test

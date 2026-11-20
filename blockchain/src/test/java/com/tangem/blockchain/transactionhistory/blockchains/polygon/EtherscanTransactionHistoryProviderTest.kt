@@ -489,7 +489,7 @@ class EtherscanTransactionHistoryProviderTest {
         ),
     )
 
-    private fun stubCoinPage(chainId: Int, txs: List<PolygonTransaction>) {
+    private fun stubCoinPage(chainId: Long, txs: List<PolygonTransaction>) {
         coEvery { api.getCoinTransactionHistory(chainId, SAFE, 1, PAGE_SIZE, API_KEY) } returns txsResponse(txs)
     }
 
@@ -678,7 +678,7 @@ class EtherscanTransactionHistoryProviderTest {
 
     private companion object {
         const val API_KEY = "key"
-        const val CHAIN_ID = 137
+        const val CHAIN_ID = 137L
         const val PAGE_SIZE = 3
         const val LARGE_PAGE_SIZE = 1_000
         const val MILLIS_IN_SECOND = 1000

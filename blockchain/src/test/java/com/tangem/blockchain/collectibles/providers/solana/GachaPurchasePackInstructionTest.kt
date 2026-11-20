@@ -21,7 +21,7 @@ internal class GachaPurchasePackInstructionTest {
             byteArrayOf(3, 0, 0, 0) +
             "abc".toByteArray()
         assertThat(instruction.data).isEqualTo(expected)
-        assertThat(instruction.programId).isEqualTo(GachaVaultProgram.programId)
+        assertThat(instruction.programId).isEqualTo(GachaVaultProgram.DEVNET.programId)
     }
 
     @Test
@@ -55,6 +55,7 @@ internal class GachaPurchasePackInstructionTest {
     }
 
     private fun createInstruction(amount: Long, feeAmount: Long, memo: String) = GachaPurchasePackInstruction.create(
+        programId = GachaVaultProgram.DEVNET.programId,
         config = PublicKey(CONFIG),
         vault = PublicKey(VAULT),
         sessionKey = PublicKey(SESSION_KEY),

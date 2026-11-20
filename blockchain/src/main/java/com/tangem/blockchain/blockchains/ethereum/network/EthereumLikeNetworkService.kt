@@ -172,7 +172,8 @@ internal abstract class EthereumLikeNetworkService(
 
     private suspend fun getTokensBalanceInternal(address: String, tokens: Set<Token>): List<Amount> {
         return coroutineScope {
-            val isYieldSupported = yieldSupplyProvider.isSupported()
+            val isYieldSupported = !DepsContainer.blockchainFeatureToggles.isYieldBalanceSeparated &&
+                yieldSupplyProvider.isSupported()
 
             tokens.map { token ->
                 async {

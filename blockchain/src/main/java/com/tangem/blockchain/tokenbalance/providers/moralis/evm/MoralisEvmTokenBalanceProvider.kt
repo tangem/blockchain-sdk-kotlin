@@ -46,7 +46,7 @@ internal class MoralisEvmTokenBalanceProvider(
     }
 
     private fun Blockchain.toChainParam(): String =
-        HEX_PREFIX + this.getChainId()?.let { Integer.toHexString(it) }.orEmpty()
+        HEX_PREFIX + this.getChainId()?.let { java.lang.Long.toHexString(it) }.orEmpty()
 
     private fun MoralisEvmTokenBalanceItem.toTokenBalance(): TokenBalance? {
         val amount = parseAmount(
