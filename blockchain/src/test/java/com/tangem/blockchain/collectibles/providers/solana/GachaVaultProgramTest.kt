@@ -16,12 +16,12 @@ internal class GachaVaultProgramTest {
     }
 
     @Test
-    fun `GIVEN Solana devnet WHEN picking the program THEN the devnet deployment is used`() {
+    fun `GIVEN Solana testnet WHEN picking the program THEN there is none`() {
         // Act
         val program = GachaVaultProgram.of(Blockchain.SolanaTestnet)
 
         // Assert
-        assertThat(program?.programId?.toBase58()).isEqualTo("FKWs2cd5E9Fi8t2Gqbq6SkgekL4MJwZgkRMrGFcPGVvt")
+        assertThat(program).isNull()
     }
 
     @Test
@@ -40,14 +40,5 @@ internal class GachaVaultProgramTest {
 
         // Assert
         assertThat(config.toBase58()).isEqualTo("6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7")
-    }
-
-    @Test
-    fun `GIVEN the devnet program WHEN deriving the config THEN it matches the account on chain`() {
-        // Act
-        val config = GachaVaultProgram.DEVNET.configAddress().getOrThrow()
-
-        // Assert
-        assertThat(config.toBase58()).isEqualTo("2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt")
     }
 }

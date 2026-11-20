@@ -21,7 +21,7 @@ internal class GachaPurchasePackInstructionTest {
             byteArrayOf(3, 0, 0, 0) +
             "abc".toByteArray()
         assertThat(instruction.data).isEqualTo(expected)
-        assertThat(instruction.programId).isEqualTo(GachaVaultProgram.DEVNET.programId)
+        assertThat(instruction.programId).isEqualTo(GachaVaultProgram.MAINNET.programId)
     }
 
     @Test
@@ -55,7 +55,7 @@ internal class GachaPurchasePackInstructionTest {
     }
 
     private fun createInstruction(amount: Long, feeAmount: Long, memo: String) = GachaPurchasePackInstruction.create(
-        programId = GachaVaultProgram.DEVNET.programId,
+        programId = GachaVaultProgram.MAINNET.programId,
         config = PublicKey(CONFIG),
         vault = PublicKey(VAULT),
         sessionKey = PublicKey(SESSION_KEY),
@@ -69,13 +69,13 @@ internal class GachaPurchasePackInstructionTest {
     )
 
     private companion object {
-        const val CONFIG = "2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt"
+        const val CONFIG = "6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7"
         const val VAULT = "6AKsbXpShuotdPM2PSjnmtf6y1gy5JVa93g9pb2bE8Tu"
         const val SESSION_KEY = "CfzgiAsor8k46oAr1zLybapCbAK44892DYxBJUerNX31"
-        const val USDC_MINT = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
+        const val USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
         const val VAULT_USDC = "DDNGkb4JqVArVD5rBkMrMjEyoRu7uyvHzQjTZ1hVvSw2"
-        const val GACHA_USDC = "9ZSgA3PMjeAU8K6CWzgJ8oDnhZwwSgHZu6KP3X95t7Jq"
-        const val FEE_USDC = "9qsWLjBgicHNncaM1qtLb4jqj4a4NixMwvNXNmsqQyV9"
+        const val GACHA_USDC = "D9CEogjHA6CpS12F8St9zpSco7pQKJB5uR1RqDsuzQZk"
+        const val FEE_USDC = "F8Svzbz9geNzLYEo6dtyEYhXwTkKT6auJcpC4Nx5aGAB"
         const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     }
 }

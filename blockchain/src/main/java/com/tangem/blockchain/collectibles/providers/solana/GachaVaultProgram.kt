@@ -37,8 +37,7 @@ internal class GachaVaultProgram private constructor(val programId: PublicKey) {
     }
 
     /**
-     * `PDA(["config"], programId)`. Resolves to `6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7` on mainnet and to
-     * `2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt` on devnet.
+     * `PDA(["config"], programId)`. Resolves to `6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7` on mainnet.
      */
     fun configAddress(): Result<PublicKey> = runCatching {
         PublicKey.findProgramAddress(listOf(configSeed), programId).address
@@ -57,12 +56,13 @@ internal class GachaVaultProgram private constructor(val programId: PublicKey) {
         private val vaultSeed = "vault".toByteArray()
 
         val MAINNET = GachaVaultProgram(PublicKey("AQEdKVxXZ8UCVP9WNEoiVgnCMpDy5JcQgbSnvVU5sbLk"))
-        val DEVNET = GachaVaultProgram(PublicKey("FKWs2cd5E9Fi8t2Gqbq6SkgekL4MJwZgkRMrGFcPGVvt"))
 
-        /** The deployment for [blockchain], `null` where the program is not deployed. */
+        /**
+         * The deployment for [blockchain], `null` where the app does not use the program. The devnet deployment is
+         * left out: the vault flow is gasless only, and there is no gasless sponsor on devnet.
+         */
         fun of(blockchain: Blockchain): GachaVaultProgram? = when (blockchain) {
             Blockchain.Solana -> MAINNET
-            Blockchain.SolanaTestnet -> DEVNET
             else -> null
         }
 
