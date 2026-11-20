@@ -423,6 +423,35 @@ class EtherscanTransactionHistoryProviderTest {
         coVerify(exactly = 0) { api.getTransactionByHash(any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun `a coin page shorter than the page size is the last one`() = runTest {
+        stubCoinPage(chainId = CHAIN_ID, txs = List(PAGE_SIZE - 1) { coinTransfer() })
+
+        val page = loadPage(provider)
+
+        assertThat(page.nextPage).isEqualTo(Page.LastPage)
+    }
+
+    @Test
+    fun `a full coin page points to the next one`() = runTest {
+        stubCoinPage(chainId = CHAIN_ID, txs = List(PAGE_SIZE) { coinTransfer() })
+
+        val page = loadPage(provider)
+
+        assertThat(page.nextPage).isEqualTo(Page.Next("2"))
+    }
+
+    @Test
+    fun `a token page shorter than the page size is the last one`() = runTest {
+        stubTokenPage(listOf(tokenTransaction(from = SAFE, to = RECIPIENT, methodId = CLAIM_SELECTOR)))
+
+        val page = loadTokenPage()
+
+        assertThat(page.nextPage).isEqualTo(Page.LastPage)
+    }
+
+    private fun coinTransfer() = coinTransaction(to = RECIPIENT, value = "1", functionName = "", methodId = "0x")
+
     private fun initToggles(isYieldModuleV3Enabled: Boolean) {
         DepsContainer.onInit(
             config = mockk<BlockchainSdkConfig>(relaxed = true),
