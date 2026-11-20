@@ -3,10 +3,12 @@ package com.tangem.blockchain.collectibles.providers.solana
 import com.google.common.truth.Truth.assertThat
 import com.tangem.blockchain.blockchains.solana.SolanaNetworkService
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionHelper
+import com.tangem.blockchain.blockchains.solana.solanaj.core.createAssociatedSolanaTokenAddress
 import com.tangem.blockchain.blockchains.solana.solanaj.model.NewSolanaAccountInfo
 import com.tangem.blockchain.blockchains.solana.solanaj.model.NewSolanaTokenResultObjects
 import com.tangem.blockchain.blockchains.solana.solanaj.model.SolanaBlockhashInfo
 import com.tangem.blockchain.blockchains.solana.solanaj.model.SolanaSplAccountInfo
+import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgram
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.common.TransactionData
@@ -82,24 +84,54 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         }
 
     @Test
-    fun `GIVEN withdraw to another wallet WHEN gacha rules applied THEN the owner still pays the recipient ATA`() =
+    fun `GIVEN withdraw to another wallet WHEN gacha rules applied THEN sponsor pays the recipient ATA`() = runTest {
+        // Arrange
+        val compiled = provider.buildWithdrawCollectiblesVault(
+            mint = USDC_MINT,
+            recipient = RECIPIENT,
+            amount = 1,
+        ).bytes()
+
+        // Act
+        val message = sponsoredMessage(compiled)
+
+        // Assert
+        assertThat(message.signers).containsExactly(SPONSOR, OWNER).inOrder()
+        assertThat(
+            message.accountsOf(Program.Id.splAssociatedTokenAccount)[ATA_PAYER_SLOT],
+        ).isEqualTo(SPONSOR_INDEX)
+        assertThat(message.accountsOf(GachaVaultProgram.DEVNET.programId)).doesNotContain(SPONSOR_INDEX)
+    }
+
+    @Test
+    fun `GIVEN withdraw to a wallet with a USDC account WHEN buildWithdrawCollectiblesVault THEN no ATA is created`() =
         runTest {
-            // Arrange
+            // Act
             val compiled = provider.buildWithdrawCollectiblesVault(
                 mint = USDC_MINT,
-                recipient = RECIPIENT,
+                recipient = RECIPIENT_WITH_ATA,
                 amount = 1,
             ).bytes()
 
-            // Act
-            val message = sponsoredMessage(compiled)
-
             // Assert
-            // The ATA rule sponsors only ATAs the wallet owns; see the TODO in the provider
-            assertThat(message.signers).containsExactly(SPONSOR, OWNER).inOrder()
-            assertThat(message.accountsOf(Program.Id.splAssociatedTokenAccount)[ATA_PAYER_SLOT]).isEqualTo(OWNER_INDEX)
-            assertThat(message.accountsOf(GachaVaultProgram.DEVNET.programId)).doesNotContain(SPONSOR_INDEX)
+            val message = Message.parse(SolanaTransactionHelper.extractMessage(compiled))
+            assertThat(message.instructions.map { it.program }).doesNotContain(
+                Program.Id.splAssociatedTokenAccount.toBase58(),
+            )
         }
+
+    @Test
+    fun `GIVEN recipient ATA lookup fails WHEN buildWithdrawCollectiblesVault THEN failure`() = runTest {
+        // Act
+        val result = provider.buildWithdrawCollectiblesVault(
+            mint = USDC_MINT,
+            recipient = RECIPIENT_UNREACHABLE,
+            amount = 1,
+        )
+
+        // Assert
+        assertThat((result as Result.Failure).error).isEqualTo(RPC_ERROR)
+    }
 
     @Test
     fun `GIVEN withdraw to the owner itself WHEN gacha rules applied THEN sponsor pays the ATA`() = runTest {
@@ -172,7 +204,17 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         coEvery { getTokenAccountInfoIfExist(any()) } returns Result.Failure(BlockchainSdkError.AccountNotFound())
         coEvery { getTokenAccountInfoIfExist(match { it.toBase58() == RECIPIENT_TOKEN_ACCOUNT }) } returns
             Result.Success(usdcTokenAccount())
+        coEvery { getTokenAccountInfoIfExist(match { it.toBase58() == ataOf(RECIPIENT_WITH_ATA) }) } returns
+            Result.Success(usdcTokenAccount())
+        coEvery { getTokenAccountInfoIfExist(match { it.toBase58() == ataOf(RECIPIENT_UNREACHABLE) }) } returns
+            Result.Failure(RPC_ERROR)
     }
+
+    private fun ataOf(wallet: String): String = createAssociatedSolanaTokenAddress(
+        account = PublicKey(wallet),
+        mint = PublicKey(USDC_MINT),
+        tokenProgramId = SolanaTokenProgram.ID.TOKEN,
+    ).getOrThrow().toBase58()
 
     private fun usdcTokenAccount(): SolanaSplAccountInfo {
         val value = mockk<NewSolanaTokenResultObjects.Value> {
@@ -230,9 +272,11 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         const val CONFIG_ADDRESS = "2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt"
         const val LAST_VALID_BLOCK_HEIGHT = 123L
         const val SPONSOR_INDEX = 0
-        const val OWNER_INDEX = 1
         val RECIPIENT: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x24 }).toBase58()
         val RECIPIENT_TOKEN_ACCOUNT: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x25 }).toBase58()
+        val RECIPIENT_WITH_ATA: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x26 }).toBase58()
+        val RECIPIENT_UNREACHABLE: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x27 }).toBase58()
+        val RPC_ERROR = BlockchainSdkError.CustomError("RPC is down")
         const val USDC_MINT = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
         const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val INIT_VAULT_PAYER_SLOT = 2

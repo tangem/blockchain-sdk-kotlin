@@ -332,10 +332,13 @@ internal class SolanaCollectiblesVaultProviderTest {
         return SolanaSplAccountInfo(value, PublicKey(VAULT_USDC))
     }
 
-    private fun withdrawNetwork(recipientAccount: Result<SolanaSplAccountInfo>): SolanaNetworkService =
-        configAccount().also { service ->
-            coEvery { service.getTokenAccountInfoIfExist(any()) } returns recipientAccount
-        }
+    /** The first lookup is the recipient itself, the next one its USDC ATA (missing unless [recipientAta] says so). */
+    private fun withdrawNetwork(
+        recipientAccount: Result<SolanaSplAccountInfo>,
+        recipientAta: Result<SolanaSplAccountInfo> = Result.Failure(BlockchainSdkError.AccountNotFound()),
+    ): SolanaNetworkService = configAccount().also { service ->
+        coEvery { service.getTokenAccountInfoIfExist(any()) } returnsMany listOf(recipientAccount, recipientAta)
+    }
 
     private fun recipientAccount(owner: String, mint: String = USDC_MINT): SolanaSplAccountInfo {
         val value = mockk<NewSolanaTokenResultObjects.Value> {

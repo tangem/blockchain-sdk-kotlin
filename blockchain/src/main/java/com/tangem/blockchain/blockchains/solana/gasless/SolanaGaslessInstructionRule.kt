@@ -17,19 +17,17 @@ class SolanaGaslessInstructionRule(
 
         /**
          * The sponsor pays the rent of the account the instruction creates: the account at [payerSlot] becomes the
-         * fee payer. Only when the wallet is that payer, the account at [ownerSlot] is the wallet or an account a
+         * fee payer. Only when the wallet is that payer, the account at [ownerSlot] (when set) is the wallet, every
 
-
-         * transaction (its rent would go back to the user).
-         *
-
-         * account). Off for token accounts: an ATA owned by another ATA is recovered by `RecoverNested`, which hands
-         * its rent to the wallet.
+         * top-level instruction of the same transaction (its rent would go back to the user).
          *
          * [systemProgramSlot] / [tokenProgramSlot] — when set, the account there must be the System program / the SPL
          * Token program. The Associated Token program takes any token program: that program sizes the new account, so
          * the sponsor would fund whatever it asks for, and then owns the account and its lamports. The gasless service
-         * funds no Token-2022 account. A program left in an address lookup table fails the check.
+         * funds no Token-2022 account.
+         *
+         * [accountCount] — when set, the instruction must have exactly that many accounts: the gasless service
+         * rejects a sponsored instruction with extra ones, though the program itself ignores them.
          *
          * [maxPerTransaction] — how many instructions with this effect one transaction may have sponsored; the ones
          * after that leave the wallet paying, as the gasless service rejects a transaction that asks for more.
@@ -37,10 +35,10 @@ class SolanaGaslessInstructionRule(
         data class SponsoredRent(
             val payerSlot: Int,
             val createdAccountSlot: Int,
-            val ownerSlot: Int,
-            val canOwnSponsoredAccounts: Boolean = false,
+            val ownerSlot: Int? = null,
             val systemProgramSlot: Int? = null,
             val tokenProgramSlot: Int? = null,
+            val accountCount: Int? = null,
             val maxPerTransaction: Int? = null,
         ) : Effect
 
@@ -76,13 +74,16 @@ class SolanaGaslessInstructionRule(
         private val ATA_CREATE = byteArrayOf(0)
         private val ATA_CREATE_IDEMPOTENT = byteArrayOf(1)
 
-        /** Associated Token `Create` accounts: [payer, associated account, owner, mint, system program, token program]. */
+        /**
+         * Associated Token `Create` accounts: [payer, associated account, owner, mint, system program, token program].
+         * The owner can be any wallet: a swap output or a transfer recipient that has no account for the token yet.
+         */
         private val ATA_SPONSORED_RENT = Effect.SponsoredRent(
             payerSlot = 0,
             createdAccountSlot = 1,
-            ownerSlot = 2,
             systemProgramSlot = 4,
             tokenProgramSlot = 5,
+            accountCount = 6,
             maxPerTransaction = 1,
         )
 

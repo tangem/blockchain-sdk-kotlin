@@ -401,6 +401,7 @@ internal class SolanaCollectiblesVaultProvider(
     /**
      * The `withdraw_token` destination, resolved like a regular token transfer: a ready token account of [mint] is
 
+     * fails.
      */
     private suspend fun withdrawDestination(
         recipient: String,
@@ -420,8 +421,12 @@ internal class SolanaCollectiblesVaultProvider(
         // The recipient is already a token account of the mint: pay it as is, nothing to create
         if (destination == recipientKey) return Result.Success(destination to null)
 
-        // TODO [REDACTED_TASK_KEY]: gasless sponsors ATA rent only when the wallet owns the ATA, so a missing
-        //  recipient ATA is paid by the cold owner; needs a sponsor rule agreed with the gasless backend
+        // The gasless service books the full rent for every sponsored create, an idempotent one of an existing ATA too
+        when (val account = multiNetworkProvider.performRequest { getTokenAccountInfoIfExist(destination) }) {
+            is Result.Success -> return Result.Success(destination to null)
+            is Result.Failure -> if (account.error !is BlockchainSdkError.AccountNotFound) return account
+        }
+
         val createAta = SolanaAssociatedTokenProgram.createIdempotentInstruction(
             payer = owner,
             associatedAccount = destination,

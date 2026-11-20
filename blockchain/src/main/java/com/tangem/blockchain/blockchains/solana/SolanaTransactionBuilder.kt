@@ -3,6 +3,7 @@ package com.tangem.blockchain.blockchains.solana
 import com.tangem.blockchain.blockchains.solana.solanaj.core.SolanaTransaction
 import com.tangem.blockchain.blockchains.solana.solanaj.core.createAssociatedSolanaTokenAddress
 import com.tangem.blockchain.blockchains.solana.solanaj.model.SolanaSplAccountInfo
+import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaAssociatedTokenProgram
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaComputeBudgetProgram
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgram
 import com.tangem.blockchain.collectibles.providers.solana.GachaVaultProgram
@@ -19,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.p2p.solanaj.core.PublicKey
 import org.p2p.solanaj.core.TransactionInstruction
-import org.p2p.solanaj.programs.AssociatedTokenProgram
 import org.p2p.solanaj.programs.Program
 import org.p2p.solanaj.programs.SystemProgram
 import java.math.BigDecimal
@@ -232,13 +232,13 @@ internal class SolanaTransactionBuilder(
         ).let(::addInstruction)
 
         if (!isDestinationAccountExists) {
-            AssociatedTokenProgram.createAssociatedTokenAccountInstruction(
-                /* associatedProgramId = */ Program.Id.splAssociatedTokenAccount,
-                /* programId = */ tokenProgramId.value,
-                /* mint = */ mint,
-                /* associatedAccount = */ destinationAssociatedAccount,
-                /* owner = */ destinationAccount,
-                /* payer = */ account,
+            // Six accounts: the solanaj builder adds the rent sysvar, which the gasless service refuses to sponsor
+            SolanaAssociatedTokenProgram.createIdempotentInstruction(
+                payer = account,
+                associatedAccount = destinationAssociatedAccount,
+                owner = destinationAccount,
+                mint = mint,
+                tokenProgramId = tokenProgramId,
             ).let(::addInstruction)
         }
 
