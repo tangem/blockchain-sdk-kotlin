@@ -51,6 +51,8 @@ class QuaiWalletManager(
     ethereumTransactionValidator = EthereumTransactionValidator(blockchain = wallet.blockchain),
 ) {
 
+    override val isBatchSigningSupported: Boolean = false
+
     override suspend fun sign(
         transactionData: TransactionData,
         signer: TransactionSigner,

@@ -25,6 +25,8 @@ internal class DecimalWalletManager(
     supportsENS = false,
 ) {
 
+    override val isBatchSigningSupported: Boolean = false
+
     override suspend fun getFee(
         amount: Amount,
         destination: String,

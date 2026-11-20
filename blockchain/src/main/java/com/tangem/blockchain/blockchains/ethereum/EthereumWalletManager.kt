@@ -25,6 +25,7 @@ import com.tangem.blockchain.extensions.Result
 import com.tangem.blockchain.extensions.Result.Failure
 import com.tangem.blockchain.extensions.Result.Success
 import com.tangem.blockchain.extensions.SimpleResult
+import com.tangem.blockchain.extensions.map
 import com.tangem.blockchain.extensions.successOr
 import com.tangem.blockchain.nft.DefaultNFTProvider
 import com.tangem.blockchain.nft.NFTProvider
@@ -92,6 +93,12 @@ open class EthereumWalletManager(
     private var pendingTxCount = -1L
 
     private var txCount = -1L
+
+    /**
+     * `false` in a network that overrides [sign]: a batch is signed through [signMultiple], which would skip that
+     * override and produce a wrong transaction.
+     */
+    protected open val isBatchSigningSupported: Boolean = true
 
     override val currentHost: String
         get() = networkProvider.baseUrl
@@ -205,7 +212,7 @@ open class EthereumWalletManager(
         return when (val sendResult = networkProvider.sendTransaction(transactionToSend.toHexString())) {
             is Failure -> Result.fromTangemSdkError(sendResult.error)
             is Success<*> -> {
-                val txHash = transactionToSend.keccak().toHexString()
+                val txHash = transactionToSend.txHash()
                 wallet.addOutgoingTransaction(transactionData = transactionData, txHash = txHash)
 
                 pendingTransactionsProvider.addPendingTransaction(txHash, networkProvider, transactionData)
@@ -234,52 +241,21 @@ open class EthereumWalletManager(
         signer: TransactionSigner,
         sendMode: TransactionSender.MultipleTransactionSendMode,
     ): Result<TransactionsSendResult> {
-        transactionDataList.forEach { transactionData ->
-            validate(transactionData).onFailure {
-                return Result.Failure(it as? BlockchainSdkError ?: BlockchainSdkError.FailedToBuildTx)
-            }
-        }
+        validateAll(transactionDataList)?.let { return it }
         if (transactionDataList.size == 1) {
             return sendSingleTransaction(transactionDataList, signer)
         }
 
-        val blockchainNonce = networkProvider
-            .getPendingTxCount(wallet.address)
-            .successOr { return Result.Failure(BlockchainSdkError.FailedToBuildTx) }
-            .toBigInteger()
+        val signedBatch = signBatch(transactionDataList, signer).successOr { return it }
 
-        val updatedData = transactionDataList.mapIndexed { index, data ->
-            val uncompiledTransaction = data.requireUncompiled()
-            uncompiledTransaction.copy(
-                extras = (uncompiledTransaction.extras as? EthereumTransactionExtras)
-                    ?.copy(nonce = blockchainNonce + index.toBigInteger())
-                    ?: EthereumTransactionExtras(nonce = blockchainNonce + index.toBigInteger()),
-            )
-        }
-
-        val signedTxs = when (val signResult = signMultiple(updatedData, signer)) {
-            is Result.Failure -> return Result.Failure(signResult.error)
-            is Result.Success -> signResult.data
-        }
-
-        val sendResults = updatedData.mapIndexed { index, data ->
-            val transactionToSend = try {
-                transactionBuilder.buildForSend(
-                    transaction = data,
-                    signature = signedTxs.keys.elementAt(index),
-                    compiledTransaction = signedTxs.values.elementAt(index),
-                )
-            } catch (e: BlockchainSdkError.FailedToBuildTx) {
-                return Result.Failure(e)
-            }
-
-            when (val sendResult = networkProvider.sendTransaction(transactionToSend.toHexString())) {
+        val sendResults = signedBatch.map { step ->
+            when (val sendResult = networkProvider.sendTransaction(step.transactionToSend.toHexString())) {
                 is Result.Failure -> Failure(sendResult.error)
                 is Result.Success<*> -> {
-                    val txHash = transactionToSend.keccak().toHexString()
-                    wallet.addOutgoingTransaction(transactionData = data, txHash = txHash)
+                    val txHash = step.transactionToSend.txHash()
+                    wallet.addOutgoingTransaction(transactionData = step.data, txHash = txHash)
 
-                    pendingTransactionsProvider.addPendingTransaction(txHash, networkProvider, data)
+                    pendingTransactionsProvider.addPendingTransaction(txHash, networkProvider, step.data)
 
                     Success(TransactionSendResult(txHash))
                 }
@@ -292,6 +268,83 @@ open class EthereumWalletManager(
             Result.Failure((failedResult as Result.Failure).error)
         } else {
             Result.Success(TransactionsSendResult(sendResults.mapNotNull { (it as? Result.Success)?.data?.hash }))
+        }
+    }
+
+    /**
+     * Sends nothing, so the caller can record the signed transactions before they reach the network. Send them in
+     * order: their nonces are consecutive.
+     */
+    open suspend fun signMultipleForBroadcast(
+        transactionDataList: List<TransactionData>,
+        signer: TransactionSigner,
+    ): Result<List<EthereumSignedTransaction>> {
+        if (!isBatchSigningSupported) {
+            return Result.Failure(BlockchainSdkError.UnsupportedOperation("${wallet.blockchain} signs one by one"))
+        }
+        if (transactionDataList.isEmpty()) return Result.Success(emptyList())
+        if (transactionDataList.any { it !is TransactionData.Uncompiled }) {
+            return Result.Failure(BlockchainSdkError.FailedToBuildTx)
+        }
+        validateAll(transactionDataList)?.let { return it }
+
+        return signBatch(transactionDataList, signer).map { signedBatch ->
+            signedBatch.map { step ->
+                EthereumSignedTransaction(
+                    rawTransaction = step.transactionToSend.toHexString(),
+                    txHash = step.transactionToSend.txHash(),
+                    nonce = step.nonce,
+                )
+            }
+        }
+    }
+
+    private fun ByteArray.txHash(): String = keccak().toHexString()
+
+    private suspend fun validateAll(transactionDataList: List<TransactionData>): Result.Failure? {
+        transactionDataList.forEach { transactionData ->
+            validate(transactionData).onFailure {
+                return Result.Failure(it as? BlockchainSdkError ?: BlockchainSdkError.FailedToBuildTx)
+            }
+        }
+        return null
+    }
+
+    private suspend fun signBatch(
+        transactionDataList: List<TransactionData>,
+        signer: TransactionSigner,
+    ): Result<List<SignedBatchStep>> {
+        val blockchainNonce = networkProvider
+            .getPendingTxCount(wallet.address)
+            .successOr { return Result.Failure(BlockchainSdkError.FailedToBuildTx) }
+            .toBigInteger()
+
+        val nonces = transactionDataList.indices.map { index -> blockchainNonce + index.toBigInteger() }
+        val updatedData = transactionDataList.zip(nonces) { data, nonce ->
+            val uncompiledTransaction = data.requireUncompiled()
+            uncompiledTransaction.copy(
+                extras = (uncompiledTransaction.extras as? EthereumTransactionExtras)?.copy(nonce = nonce)
+                    ?: EthereumTransactionExtras(nonce = nonce),
+            )
+        }
+
+        return try {
+            val signedTxs = signMultiple(updatedData, signer).successOr { return it }
+            Result.Success(
+                updatedData.mapIndexed { index, data ->
+                    SignedBatchStep(
+                        data = data,
+                        nonce = nonces[index],
+                        transactionToSend = transactionBuilder.buildForSend(
+                            transaction = data,
+                            signature = signedTxs.keys.elementAt(index),
+                            compiledTransaction = signedTxs.values.elementAt(index),
+                        ),
+                    )
+                },
+            )
+        } catch (e: BlockchainSdkError) {
+            Result.Failure(e)
         }
     }
 
@@ -721,4 +774,10 @@ open class EthereumWalletManager(
      * caller can tell a contract from an externally owned account.
      */
     suspend fun getCode(address: String): Result<String> = networkProvider.getCode(address = address)
+
+    private class SignedBatchStep(
+        val data: TransactionData.Uncompiled,
+        val nonce: BigInteger,
+        val transactionToSend: ByteArray,
+    )
 }

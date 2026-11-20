@@ -58,6 +58,8 @@ class EthereumOptimisticRollupWalletManager(
 
     private var lastRollupFeeAmount: Amount? = null
 
+    override val isBatchSigningSupported: Boolean = false
+
     override suspend fun getFee(
         amount: Amount,
         destination: String,

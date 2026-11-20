@@ -35,6 +35,8 @@ class MantleWalletManager(
     supportsENS = false,
 ) {
 
+    override val isBatchSigningSupported: Boolean = false
+
     override suspend fun getFeeInternal(
         amount: Amount,
         destination: String,

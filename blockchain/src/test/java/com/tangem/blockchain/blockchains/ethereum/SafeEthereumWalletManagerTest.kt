@@ -136,6 +136,13 @@ internal class SafeEthereumWalletManagerTest {
         assertRefused(actual)
     }
 
+    @Test
+    fun `GIVEN transactions WHEN signMultipleForBroadcast THEN they are refused before signing`() = runBlocking {
+        val actual = manager.signMultipleForBroadcast(transactionDataList = listOf(transaction()), signer = signer)
+
+        assertRefused(actual)
+    }
+
     private fun assertRefused(actual: Result<*>) {
         assertThat(actual).isInstanceOf(Result.Failure::class.java)
         assertThat((actual as Result.Failure).error).isInstanceOf(BlockchainSdkError.UnsupportedOperation::class.java)
