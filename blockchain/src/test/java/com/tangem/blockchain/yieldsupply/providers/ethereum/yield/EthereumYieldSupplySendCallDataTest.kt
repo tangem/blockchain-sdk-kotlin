@@ -6,6 +6,7 @@ import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.common.extensions.hexToBytes
 import org.junit.Test
+import java.math.BigDecimal
 
 /**
  * Test for [EthereumYieldSupplySendCallData]
@@ -85,5 +86,31 @@ internal class EthereumYieldSupplySendCallDataTest {
             amount = amount,
         )
         Truth.assertThat(invalidCallData6.validate(blockchain)).isFalse()
+    }
+
+    @Test
+    fun `decode gives the token, the destination and the amount in the smallest units`() {
+        val rawData = "0x0779afe60000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+
+        val actual = EthereumYieldSupplySendCallData.decode(rawData)
+
+        Truth.assertThat(actual).isNotNull()
+        Truth.assertThat(actual!!.tokenContractAddress).isEqualTo(tokenContractAddress)
+        Truth.assertThat(actual.destinationAddress).isEqualTo(destinationAddress)
+        Truth.assertThat(actual.amount.value).isEqualTo(BigDecimal("100000000000000000000"))
+        Truth.assertThat(actual.data).isEqualTo(signature + tokenAddressData + destinationAddressData + amountData)
+    }
+
+    @Test
+    fun `decode refuses anything but a flat send call`() {
+        val anotherMethod = "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+        val extraBytes = "0x0779afe60000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d6310000000"
+        val cutShort = "0x0779afe60000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+        val dirtyDestination = "0x0779afe60000000000000000000000001234567890abcdef1234567890abcdef12345678100000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+        val zeroDestination = "0x0779afe60000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000056bc75e2d63100000"
+
+        listOf(anotherMethod, extraBytes, cutShort, dirtyDestination, zeroDestination).forEach { rawData ->
+            Truth.assertThat(EthereumYieldSupplySendCallData.decode(rawData)).isNull()
+        }
     }
 }

@@ -1,6 +1,10 @@
 package com.tangem.blockchain.yieldsupply.providers.ethereum.yield
 
+import com.tangem.blockchain.blockchains.ethereum.EthereumUtils
 import com.tangem.blockchain.blockchains.ethereum.EthereumUtils.isNotZeroAddress
+import com.tangem.blockchain.blockchains.ethereum.EthereumAbiReader.abiAddress
+import com.tangem.blockchain.blockchains.ethereum.EthereumAbiReader.abiArgumentsOrNull
+import com.tangem.blockchain.blockchains.ethereum.EthereumAbiReader.abiRawAmount
 import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.smartcontract.SmartContractCallData
@@ -16,11 +20,11 @@ import com.tangem.common.extensions.hexToBytes
  *  Signature: `send(address,address,uint)`
  */
 class EthereumYieldSupplySendCallData(
-    private val tokenContractAddress: String,
+    val tokenContractAddress: String,
     val destinationAddress: String,
-    private val amount: Amount,
+    val amount: Amount,
 ) : SmartContractCallData {
-    override val methodId: String = "0x0779afe6"
+    override val methodId: String = METHOD_ID
     override val data: ByteArray
         get() {
             val prefixData = methodId.hexToBytes()
@@ -34,5 +38,27 @@ class EthereumYieldSupplySendCallData(
     override fun validate(blockchain: Blockchain): Boolean {
         return blockchain.validateAddress(tokenContractAddress) && tokenContractAddress.isNotZeroAddress() &&
             blockchain.validateAddress(destinationAddress) && destinationAddress.isNotZeroAddress()
+    }
+
+    companion object {
+        const val METHOD_ID = "0x0779afe6"
+
+        private const val WORD_LENGTH = EthereumUtils.WORD_BYTES
+        private const val ARGUMENTS_LENGTH = WORD_LENGTH * 3
+
+        /** Decodes a flat `send` call; the amount comes back in the smallest units */
+        fun decode(rawData: String): EthereumYieldSupplySendCallData? {
+            val arguments = rawData.abiArgumentsOrNull(METHOD_ID)?.takeIf { it.size == ARGUMENTS_LENGTH } ?: return null
+            val tokenContractAddress = arguments.abiAddress(at = 0)?.takeIf { it.isNotZeroAddress() } ?: return null
+            val destinationAddress = arguments.abiAddress(at = WORD_LENGTH)?.takeIf { it.isNotZeroAddress() }
+                ?: return null
+            val amount = arguments.abiRawAmount(at = WORD_LENGTH * 2) ?: return null
+
+            return EthereumYieldSupplySendCallData(
+                tokenContractAddress = tokenContractAddress,
+                destinationAddress = destinationAddress,
+                amount = amount,
+            )
+        }
     }
 }

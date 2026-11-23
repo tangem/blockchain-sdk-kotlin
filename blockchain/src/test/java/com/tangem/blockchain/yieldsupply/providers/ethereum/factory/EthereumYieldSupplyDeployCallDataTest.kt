@@ -94,4 +94,43 @@ internal class EthereumYieldSupplyDeployCallDataTest {
         )
         Truth.assertThat(invalidCallData6.validate(blockchain)).isFalse()
     }
+
+    @Test
+    fun `decode gives the owner, the token and the max fee in the smallest units`() {
+        val rawData = "0xcbeda14c0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+
+        val actual = EthereumYieldSupplyDeployCallData.decode(rawData)
+
+        Truth.assertThat(actual).isNotNull()
+        Truth.assertThat(actual!!.address).isEqualTo(walletAddress)
+        Truth.assertThat(actual.tokenContractAddress).isEqualTo(tokenContractAddress)
+        Truth.assertThat(actual.maxNetworkFee.value).isEqualTo(BigDecimal("100000000000000000000"))
+        Truth.assertThat(actual.data).isEqualTo(signature + walletAddressData + tokenAddressData + maxNetworkFeeData)
+    }
+
+    @Test
+    fun `decode keeps a zero max fee of a wrapped native token valid`() {
+        val rawData = "0xcbeda14c0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000000000000000000000"
+
+        val actual = EthereumYieldSupplyDeployCallData.decode(rawData)
+
+        Truth.assertThat(actual).isNotNull()
+        Truth.assertThat(actual!!.maxNetworkFee.value).isEqualTo(BigDecimal.ZERO)
+        Truth.assertThat(actual.validate(blockchain)).isTrue()
+    }
+
+    @Test
+    fun `decode refuses anything but a flat deployYieldModule call`() {
+        val anotherMethod = "0xebd4b81c0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+        val extraBytes = "0xcbeda14c0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d6310000000"
+        val cutShort = "0xcbeda14c0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+        val dirtyOwner = "0xcbeda14c1000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+        val zeroToken = "0xcbeda14c0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000056bc75e2d63100000"
+        val feeAboveUint240 = "0xcbeda14c0000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0100000000000000000000000000000000000000000000000000000000000000"
+        val notHex = "0xcbeda14czz"
+
+        listOf(anotherMethod, extraBytes, cutShort, dirtyOwner, zeroToken, feeAboveUint240, notHex).forEach { rawData ->
+            Truth.assertThat(EthereumYieldSupplyDeployCallData.decode(rawData)).isNull()
+        }
+    }
 }

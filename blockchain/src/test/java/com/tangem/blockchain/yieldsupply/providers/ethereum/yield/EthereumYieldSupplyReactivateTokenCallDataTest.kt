@@ -7,6 +7,7 @@ import com.tangem.blockchain.common.Blockchain
 import com.tangem.common.extensions.hexToBytes
 import org.junit.Test
 import java.math.BigDecimal
+import java.math.BigInteger
 
 /**
  * Test for [EthereumYieldSupplyReactivateTokenCallData]
@@ -100,5 +101,38 @@ internal class EthereumYieldSupplyReactivateTokenCallDataTest {
             maxNetworkFee = maxNetworkFee,
         )
         Truth.assertThat(invalidCallData3.validate(blockchain)).isFalse()
+    }
+
+    @Test
+    fun `decode gives the max fee in the smallest units`() {
+        val rawData = "0xc478e956000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000056bc75e2d63100000"
+
+        val actual = EthereumYieldSupplyReactivateTokenCallData.decode(rawData)
+
+        Truth.assertThat(actual!!.maxNetworkFee.value).isEqualTo(BigDecimal("100000000000000000000"))
+        Truth.assertThat(actual.data).isEqualTo(signature + tokenAddressData + maxNetworkFeeData)
+    }
+
+    @Test
+    fun `decode gives a zero max fee when the call data carries none`() {
+        val rawData = "0xc478e956000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+
+        val actual = EthereumYieldSupplyReactivateTokenCallData.decode(rawData)
+
+        Truth.assertThat(actual!!.tokenContractAddress).isEqualTo(tokenContractAddress)
+        Truth.assertThat(actual.maxNetworkFee.value).isEqualTo(BigDecimal.ZERO)
+    }
+
+    @Test
+    fun `decode reads the largest max fee the method takes and gives zero for a wider one`() {
+        val largest = "0xc478e956000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000" + "f".repeat(n = 60)
+        val tooWide = "0xc478e956000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0001" + "0".repeat(n = 60)
+
+        val actualLargest = EthereumYieldSupplyReactivateTokenCallData.decode(largest)
+        val actualTooWide = EthereumYieldSupplyReactivateTokenCallData.decode(tooWide)
+
+        Truth.assertThat(actualLargest!!.maxNetworkFee.value)
+            .isEqualTo(BigInteger.TWO.pow(240).subtract(BigInteger.ONE).toBigDecimal())
+        Truth.assertThat(actualTooWide!!.maxNetworkFee.value).isEqualTo(BigDecimal.ZERO)
     }
 }

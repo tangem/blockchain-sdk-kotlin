@@ -9,6 +9,7 @@ import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.smartcontract.SmartContractCallData
 import com.tangem.blockchain.extensions.bigIntegerValue
 import com.tangem.blockchain.extensions.hexToFixedSizeBytes
+import com.tangem.blockchain.yieldsupply.providers.decodeMaxNetworkFee
 import com.tangem.common.extensions.hexToBytes
 import org.kethereum.extensions.toBytesPadded
 import java.math.BigInteger
@@ -23,7 +24,7 @@ import java.math.BigInteger
  */
 class EthereumYieldSupplyReactivateTokenCallData(
     val tokenContractAddress: String,
-    private val maxNetworkFee: Amount,
+    val maxNetworkFee: Amount,
     private val isFeeRequired: Boolean = true,
 ) : SmartContractCallData {
     override val methodId: String = METHOD_ID
@@ -54,7 +55,7 @@ class EthereumYieldSupplyReactivateTokenCallData(
                 if (addressService.validate(tokenContractAddress)) {
                     EthereumYieldSupplyReactivateTokenCallData(
                         tokenContractAddress = tokenContractAddress,
-                        maxNetworkFee = Amount(Blockchain.Unknown),
+                        maxNetworkFee = dataWithoutMethod.decodeMaxNetworkFee(),
                     )
                 } else {
                     null
