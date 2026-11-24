@@ -5,6 +5,7 @@ import com.tangem.blockchain.blockchains.ethereum.ens.DefaultENSNameProcessor
 import com.tangem.blockchain.blockchains.ethereum.gasless.DefaultEthereumGaslessDataProvider
 import com.tangem.blockchain.blockchains.ethereum.gasless.EthereumGaslessDataProvider
 import com.tangem.blockchain.blockchains.ethereum.gasless.GaslessContractAddressFactory
+import com.tangem.blockchain.blockchains.ethereum.network.ContractCallData
 import com.tangem.blockchain.blockchains.ethereum.network.EthereumFeeHistory
 import com.tangem.blockchain.blockchains.ethereum.network.EthereumTransactionReceipt
 import com.tangem.blockchain.blockchains.ethereum.network.EthereumInfoResponse
@@ -774,6 +775,11 @@ open class EthereumWalletManager(
      * caller can tell a contract from an externally owned account.
      */
     suspend fun getCode(address: String): Result<String> = networkProvider.getCode(address = address)
+
+    /** Read-only `eth_call`; the raw hex answer is left to the caller to decode */
+    suspend fun callContract(contractAddress: String, callData: SmartContractCallData): Result<String> {
+        return networkProvider.callContract(data = ContractCallData(to = contractAddress, data = callData.dataHex))
+    }
 
     private class SignedBatchStep(
         val data: TransactionData.Uncompiled,
