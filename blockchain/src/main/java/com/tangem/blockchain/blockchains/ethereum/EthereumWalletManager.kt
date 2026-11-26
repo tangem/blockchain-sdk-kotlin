@@ -300,6 +300,10 @@ open class EthereumWalletManager(
         }
     }
 
+    /** The nonce the next transaction of the wallet address gets, pending ones counted */
+    suspend fun getPendingNonce(): Result<BigInteger> =
+        networkProvider.getPendingTxCount(wallet.address).map(Long::toBigInteger)
+
     private fun ByteArray.txHash(): String = keccak().toHexString()
 
     private suspend fun validateAll(transactionDataList: List<TransactionData>): Result.Failure? {

@@ -133,6 +133,29 @@ internal class EthereumWalletManagerBatchSignTest {
     }
 
     @Test
+    fun `GIVEN a pending count WHEN getPendingNonce THEN it is the next nonce of the wallet address`() = runBlocking {
+        // Act
+        val actual = manager.getPendingNonce()
+
+        // Assert
+        assertThat((actual as Result.Success).data).isEqualTo(BigInteger.valueOf(PENDING_COUNT))
+    }
+
+    @Test
+    fun `GIVEN the pending count is unavailable WHEN getPendingNonce THEN the provider error is returned`() =
+        runBlocking {
+            // Arrange
+            val error = BlockchainSdkError.CustomError("timeout")
+            coEvery { networkProvider.getPendingTxCount(ADDRESS) } returns Result.Failure(error)
+
+            // Act
+            val actual = manager.getPendingNonce()
+
+            // Assert
+            assertThat((actual as Result.Failure).error).isEqualTo(error)
+        }
+
+    @Test
     fun `GIVEN an invalid step WHEN signMultipleForBroadcast THEN nothing is signed`() = runBlocking {
         // Arrange
         coEvery { validator.validate(any()) } returns kotlin.Result.failure(BlockchainSdkError.FailedToBuildTx)
