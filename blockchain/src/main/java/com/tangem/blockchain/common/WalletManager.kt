@@ -363,6 +363,16 @@ interface TransactionSigner {
         dataToSign: List<SignData>,
         publicKey: Wallet.PublicKey,
     ): CompletionResult<Map<ByteArray, ByteArray>>
+
+    /**
+     * Implementations call [hashesProvider] after the user has authorized signing and right before signing, so
+     * short-lived data (a Solana blockhash) is fetched as late as possible. A retried authorization (a wrong access
+     * code) calls it again; the hashes of the last call are signed.
+     */
+    suspend fun sign(
+        publicKey: Wallet.PublicKey,
+        hashesProvider: suspend () -> List<ByteArray>,
+    ): CompletionResult<List<ByteArray>> = sign(hashesProvider(), publicKey)
 }
 
 interface TransactionValidator {

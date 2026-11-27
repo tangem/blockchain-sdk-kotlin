@@ -7,6 +7,7 @@ import com.tangem.blockchain.collectibles.models.CollectiblesVaultUsdc
 import com.tangem.blockchain.common.TransactionData
 import com.tangem.blockchain.common.transaction.TransactionSendResult
 import com.tangem.blockchain.extensions.Result
+import java.math.BigDecimal
 
 /**
  * Access to the `tangem_gacha_vault` program.
@@ -43,6 +44,14 @@ interface CollectiblesVaultProvider {
     suspend fun getCollectiblesVaultUsdc(): Result<CollectiblesVaultUsdc>
 
     /**
+     * Balance of the vault's ATA for [mint], in UI units; other token accounts of the vault do not count.
+     * A missing ATA is zero; any RPC or parse failure is a [Result.Failure], never zero.
+     *
+     * @param mint for USDC, [CollectiblesVaultUsdc.mint]
+     */
+    suspend fun getCollectiblesVaultTokenBalance(mint: String): Result<BigDecimal>
+
+    /**
      * @param sessionKey  base58 key allowed to pay for spins; produced outside this module
      * @param perSpinCap  base units of USDC, must satisfy `0 < perSpinCap <= dailyCap`
      * @param dailyCap    base units of USDC, a UTC-day bucket rather than a rolling window
@@ -65,6 +74,20 @@ interface CollectiblesVaultProvider {
         sessionKey: String?,
         perSpinCap: Long?,
         dailyCap: Long?,
+    ): Result<TransactionData.Compiled>
+
+    /**
+     * Withdraws a token from the vault with `withdraw_token`, signed by the owner. Works on a paused vault too.
+     *
+     * @param mint      the token to withdraw; the vault pays it from its ATA for this mint (SPL Token only)
+
+     *  told apart the way a regular token transfer does, anything else fails before signing
+     * @param amount    base units of the token, must be positive
+     */
+    suspend fun buildWithdrawCollectiblesVault(
+        mint: String,
+        recipient: String,
+        amount: Long,
     ): Result<TransactionData.Compiled>
 
     /**

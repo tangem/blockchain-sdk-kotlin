@@ -1,6 +1,5 @@
 package com.tangem.blockchain.blockchains.solana.alt
 
-import android.os.SystemClock
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.allocate
 import com.tangem.blockchain.blockchains.solana.SolanaNetworkService
@@ -27,6 +26,7 @@ import io.ktor.util.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -122,10 +122,8 @@ internal class SolanaTransactionSizeReducer(
             signature = createAltTransactionSignature,
         )
 
-        sendTransaction(
-            signedTransaction = createAltTransaction.serialize(SerializeConfig(verifySignatures = false)),
-            startSendingTimestamp = SystemClock.elapsedRealtime(),
-        )
+        sendTransaction(createAltTransaction.serialize(SerializeConfig(verifySignatures = false)))
+        delay(ALT_ACTIVATION_DELAY)
 
         while (!lookupAltQueue.isEmpty()) {
             Logger.logTransaction("extend ALT transaction: ")
@@ -160,10 +158,8 @@ internal class SolanaTransactionSizeReducer(
                 signature = extendAltTransactionSignature,
             )
 
-            sendTransaction(
-                signedTransaction = extendTx.serialize(SerializeConfig(verifySignatures = false)),
-                startSendingTimestamp = SystemClock.elapsedRealtime(),
-            )
+            sendTransaction(extendTx.serialize(SerializeConfig(verifySignatures = false)))
+            delay(ALT_ACTIVATION_DELAY)
         }
 
         val recentBlockhashInfo = multiNetworkProvider.performRequest { getLatestBlockhashInfo() }
@@ -203,7 +199,7 @@ internal class SolanaTransactionSizeReducer(
 
         Logger.logTransaction("v0Tx signed: " + v0Tx.toHexString())
 
-        sendTransaction(v0Tx, SystemClock.elapsedRealtime()).successOr {
+        sendTransaction(v0Tx).successOr {
             Logger.logTransaction("fail to send v0 tx: $it")
             return Result.Failure(it.error)
         }
@@ -238,15 +234,12 @@ internal class SolanaTransactionSizeReducer(
         return staticSet.toList() to altList
     }
 
-    private suspend fun sendTransaction(
-        signedTransaction: ByteArray,
-        startSendingTimestamp: Long,
-    ): Result<TransactionSendResult> {
+    private suspend fun sendTransaction(signedTransaction: ByteArray): Result<TransactionSendResult> {
         val sendResults = coroutineScope {
             multiNetworkProvider.providers
                 .map { provider ->
                     async {
-                        provider.sendTransaction(signedTransaction, startSendingTimestamp)
+                        provider.sendTransaction(signedTransaction)
                     }
                 }
                 .awaitAll()
@@ -381,6 +374,9 @@ internal class SolanaTransactionSizeReducer(
     private companion object {
         const val ALT_ADDRESS_CHUNK_SIZE = 14
         const val MAX_TRANSACTION_BODY_SIZE = 928
+
+        // A lookup table and its new addresses are usable only once the create/extend transaction has landed
+        const val ALT_ACTIVATION_DELAY = 15_000L
     }
 }
 

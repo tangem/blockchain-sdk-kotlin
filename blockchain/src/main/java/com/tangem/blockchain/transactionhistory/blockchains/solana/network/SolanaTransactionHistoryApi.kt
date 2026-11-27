@@ -39,7 +39,7 @@ internal class SolanaTransactionHistoryApi(
             put("sortOrder", "desc")
             put("commitment", "finalized")
             put("encoding", "jsonParsed")
-            put("maxSupportedTransactionVersion", 0)
+            put("maxSupportedTransactionVersion", 1)
             put("limit", limit)
             if (paginationToken != null) put("paginationToken", paginationToken)
         }

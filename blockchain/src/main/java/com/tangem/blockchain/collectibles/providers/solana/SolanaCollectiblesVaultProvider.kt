@@ -1,6 +1,5 @@
 package com.tangem.blockchain.collectibles.providers.solana
 
-import android.os.SystemClock
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionBuilder
 import com.tangem.blockchain.blockchains.solana.SolanaNetworkService
 import com.tangem.blockchain.blockchains.solana.SolanaTransactionHelper
@@ -16,6 +15,7 @@ import com.tangem.blockchain.collectibles.models.CollectiblesVaultUsdc
 import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaInitVaultInstruction
 import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaPurchasePackInstruction
 import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaUpdateVaultInstruction
+import com.tangem.blockchain.collectibles.providers.solana.instruction.GachaWithdrawTokenInstruction
 import com.tangem.blockchain.collectibles.providers.solana.model.GachaConfig
 import com.tangem.blockchain.collectibles.providers.solana.model.GachaConfigParser
 import com.tangem.blockchain.collectibles.providers.solana.model.GachaVaultParser
@@ -30,6 +30,7 @@ import com.tangem.blockchain.network.MultiNetworkProvider
 import io.ktor.util.decodeBase64Bytes
 import org.p2p.solanaj.core.PublicKey
 import org.p2p.solanaj.core.TransactionInstruction
+import java.math.BigDecimal
 
 @Suppress("LargeClass")
 internal class SolanaCollectiblesVaultProvider(
@@ -103,6 +104,38 @@ internal class SolanaCollectiblesVaultProvider(
         )
     }
 
+    override suspend fun getCollectiblesVaultTokenBalance(mint: String): Result<BigDecimal> {
+        val vault = vaultAddress().successOr { return it }
+        val mintKey = publicKey(mint).successOr { return it }
+        val address = vaultUsdcAddress(vault = vault, mint = mintKey).successOr { return it }
+
+        val account = multiNetworkProvider.performRequest { getTokenAccountInfoIfExist(address) }
+            .successOr { failure ->
+                return if (failure.error is BlockchainSdkError.AccountNotFound) {
+                    Result.Success(BigDecimal.ZERO)
+                } else {
+                    failure
+                }
+            }
+
+        val info = account.value.data?.parsed?.info
+        val tokenAmount = info?.tokenAmount
+            ?: return Result.Failure(BlockchainSdkError.CustomError("Vault ATA has no parsed token data"))
+
+        if (info.mint != mint) {
+            return Result.Failure(BlockchainSdkError.CustomError("Vault ATA holds a different mint"))
+        }
+
+        if (info.owner != vault.toBase58()) {
+            return Result.Failure(BlockchainSdkError.CustomError("Vault ATA belongs to a different owner"))
+        }
+
+        return runCatching { tokenAmount.amount.toBigDecimal().movePointLeft(tokenAmount.decimals) }.fold(
+            onSuccess = { Result.Success(it) },
+            onFailure = { Result.Failure(BlockchainSdkError.CustomError("Failed to parse the vault token amount")) },
+        )
+    }
+
     override suspend fun buildInitCollectiblesVault(
         sessionKey: String,
         perSpinCap: Long,
@@ -169,6 +202,50 @@ internal class SolanaCollectiblesVaultProvider(
         return Result.Success(transaction.toCompiled())
     }
 
+    override suspend fun buildWithdrawCollectiblesVault(
+        mint: String,
+        recipient: String,
+        amount: Long,
+    ): Result<TransactionData.Compiled> {
+        if (amount <= 0) return Result.Failure(BlockchainSdkError.CustomError("Amount must be greater than 0"))
+
+        val vault = vaultAddress().successOr { return it }
+        val mintKey = publicKey(mint).successOr { return it }
+        val vaultTokenAccount = vaultUsdcAddress(vault = vault, mint = mintKey).successOr { return it }
+        val (destination, createRecipientAta) = withdrawDestination(recipient, mintKey).successOr { return it }
+
+        if (destination == vaultTokenAccount) {
+            return Result.Failure(BlockchainSdkError.CustomError("Cannot withdraw to the vault's own token account"))
+        }
+
+        val withdraw = GachaWithdrawTokenInstruction.create(
+            programId = program.programId,
+            vault = vault,
+            owner = owner,
+            source = vaultTokenAccount,
+            mint = mintKey,
+            destination = destination,
+            amount = amount,
+        )
+
+        val isCreatingAccount = createRecipientAta != null
+        val transaction = transactionBuilder.buildUnsignedTransaction(
+            instructions = listOfNotNull(createRecipientAta, withdraw),
+            computeUnitLimit = if (isCreatingAccount) {
+                SolanaTransactionBuilder.CREATE_NEW_ACCOUNT_CU_LIMIT
+            } else {
+                SolanaTransactionBuilder.DEFAULT_CU_LIMIT
+            },
+            computeUnitPrice = if (isCreatingAccount) {
+                SolanaTransactionBuilder.CREATE_NEW_ACCOUNT_CU_PRICE
+            } else {
+                SolanaTransactionBuilder.DEFAULT_CU_PRICE
+            },
+        ).successOr { return it }
+
+        return Result.Success(transaction.toCompiled())
+    }
+
     override suspend fun sendPurchasePack(
         sessionKey: String,
         amount: Long,
@@ -184,7 +261,6 @@ internal class SolanaCollectiblesVaultProvider(
             memo = memo,
         ).successOr { return it }
 
-        val startSendingTimestamp = SystemClock.elapsedRealtime()
         val signature = signer(transaction.getSerializedMessage()).successOr { return it }
         val signedTransaction = SolanaTransactionHelper.putSignature(
             transaction = transaction.getUnsignedWireBytes(),
@@ -193,7 +269,7 @@ internal class SolanaCollectiblesVaultProvider(
         ).successOr { return it }
 
         return multiNetworkProvider
-            .performRequest { sendTransaction(signedTransaction, startSendingTimestamp) }
+            .performRequest { sendTransaction(signedTransaction) }
             .map(::TransactionSendResult)
     }
 
@@ -320,6 +396,46 @@ internal class SolanaCollectiblesVaultProvider(
                 tokenProgramId = SolanaTokenProgram.ID.TOKEN,
             ),
         )
+    }
+
+    /**
+     * The `withdraw_token` destination, resolved like a regular token transfer: a ready token account of [mint] is
+
+     * fails.
+     */
+    private suspend fun withdrawDestination(
+        recipient: String,
+        mint: PublicKey,
+    ): Result<Pair<PublicKey, TransactionInstruction?>> {
+        val recipientKey = publicKey(recipient).successOr { return it }
+        val destination = transactionBuilder.getDestinationAssociatedSolanaTokenAddressIfNeeded(
+            destinationAccount = recipientKey,
+            mint = mint,
+            tokenProgramId = SolanaTokenProgram.ID.TOKEN,
+        ).getOrElse { error ->
+            return Result.Failure(
+                error as? BlockchainSdkError ?: BlockchainSdkError.CustomError(error.message.orEmpty()),
+            )
+        }
+
+        // The recipient is already a token account of the mint: pay it as is, nothing to create
+        if (destination == recipientKey) return Result.Success(destination to null)
+
+        // The gasless service books the full rent for every sponsored create, an idempotent one of an existing ATA too
+        when (val account = multiNetworkProvider.performRequest { getTokenAccountInfoIfExist(destination) }) {
+            is Result.Success -> return Result.Success(destination to null)
+            is Result.Failure -> if (account.error !is BlockchainSdkError.AccountNotFound) return account
+        }
+
+        val createAta = SolanaAssociatedTokenProgram.createIdempotentInstruction(
+            payer = owner,
+            associatedAccount = destination,
+            owner = recipientKey,
+            mint = mint,
+            tokenProgramId = SolanaTokenProgram.ID.TOKEN,
+        )
+
+        return Result.Success(destination to createAta)
     }
 
     /** The mint comes from [config] rather than a constant, so it is whatever the program actually uses today. */

@@ -19,7 +19,7 @@ internal class GachaVaultProgram private constructor(val programId: PublicKey) {
     /**
      * What a gasless sponsor pays for in this program's transactions, on top of the fee: the rent of the vault
 
-     * the Associated Token rule because its owner is the vault the sponsor has just paid for.
+     * the Associated Token rule.
      */
     val gaslessInstructionRules: List<SolanaGaslessInstructionRule> by lazy {
         val programId = programId.toByteArray()
@@ -31,7 +31,6 @@ internal class GachaVaultProgram private constructor(val programId: PublicKey) {
                     payerSlot = 2,
                     createdAccountSlot = 0,
                     ownerSlot = 1,
-                    canOwnSponsoredAccounts = true,
                 ),
             ),
         )

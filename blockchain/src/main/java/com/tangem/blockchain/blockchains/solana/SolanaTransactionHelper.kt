@@ -4,6 +4,7 @@ import com.tangem.blockchain.blockchains.solana.gasless.SolanaGaslessInstruction
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgram
 import com.tangem.blockchain.common.BlockchainSdkError
 import com.tangem.blockchain.extensions.Result
+import org.p2p.solanaj.programs.Program
 import org.p2p.solanaj.utils.ShortvecEncoding
 import java.io.ByteArrayOutputStream
 
@@ -25,6 +26,8 @@ object SolanaTransactionHelper {
     private val TOKEN_2022_PROGRAM_KEY = SolanaTokenProgram.ID.TOKEN_2022.value.toByteArray()
     private const val TOKEN_CLOSE_ACCOUNT = 9
     private const val TOKEN_BATCH = 255
+    private val ASSOCIATED_TOKEN_PROGRAM_KEY = Program.Id.splAssociatedTokenAccount.toByteArray()
+    private const val ATA_RECOVER_NESTED = 2
     private const val FEE_PAYER_INDEX = 0
 
     /**
@@ -124,9 +127,10 @@ object SolanaTransactionHelper {
      * payer at index 0), in order; see [SolanaGaslessInstructionRule.Effect] for what each effect does. A
      * [SolanaGaslessInstructionRule.Effect.SponsoredRent] that does not qualify leaves the wallet paying, so the
      * instruction is copied verbatim. A temporary account closed in the same transaction would refund the sponsor's
-     * rent to the user, so any top-level Token/Token-2022 `CloseAccount` or `Batch` (p-token, which may wrap a close)
-     * that references the new account in any slot blocks the sponsorship. A close made by a program through CPI is
-     * not seen, so the backend's simulation is the guard against a refunded rent.
+     * rent to the user, so any top-level Token/Token-2022 `CloseAccount` or `Batch` (p-token, which may wrap a close),
+     * or Associated Token `RecoverNested` (closes an ATA owned by another ATA), that references the new account in any
+     * slot blocks the sponsorship. A close made by a program through CPI is not seen, so the backend's simulation is
+     * the guard against a refunded rent.
      * Returns the input unchanged when nothing matches. Never throws.
      */
     internal fun applyGaslessInstructionRules(
@@ -141,10 +145,9 @@ object SolanaTransactionHelper {
             val walletIndex = layout.staticKeys.indexOfFirst { it.contentEquals(walletPublicKey) }
 
             val possiblyClosedAccounts = layout.instructions
-                .filter { layout.programId(it).isTokenProgram() && it.mayCloseAccount() }
+                .filter { it.mayCloseAccount(layout.programId(it)) }
                 .flatMap { it.accountIndexes.asList() }
                 .toSet()
-            val sponsoredOwners = mutableSetOf<Int>()
             val sponsoredCounts = mutableMapOf<SolanaGaslessInstructionRule.Effect.SponsoredRent, Int>()
 
             val patched = transaction.copyOf()
@@ -156,16 +159,15 @@ object SolanaTransactionHelper {
                     is SolanaGaslessInstructionRule.Effect.SponsoredRent -> {
                         val sponsoredCount = sponsoredCounts[effect] ?: 0
                         if (!effect.allowsAnother(sponsoredCount)) return@forEach
-                        val created = ix.sponsoredAccount(
+                        val isSponsored = ix.qualifiesForSponsoredRent(
                             effect = effect,
                             staticKeys = layout.staticKeys,
                             walletIndex = walletIndex,
-                            sponsoredOwners = sponsoredOwners,
                             possiblyClosedAccounts = possiblyClosedAccounts,
-                        ) ?: return@forEach
+                        )
+                        if (!isSponsored) return@forEach
                         patched[ix.accountIndexesOffset + effect.payerSlot] = FEE_PAYER_INDEX.toByte()
                         sponsoredCounts[effect] = sponsoredCount + 1
-                        if (effect.canOwnSponsoredAccounts) sponsoredOwners += created
                     }
                     null -> Unit
                 }
@@ -181,23 +183,22 @@ object SolanaTransactionHelper {
     private fun SolanaGaslessInstructionRule.Effect.SponsoredRent.allowsAnother(sponsoredCount: Int): Boolean =
         maxPerTransaction == null || sponsoredCount < maxPerTransaction
 
-    /** The account whose rent the sponsor may pay under [effect], or null when the wallet keeps paying. */
-    private fun CompiledInstruction.sponsoredAccount(
+    /** Whether the sponsor may pay the rent of this instruction under [effect]; otherwise the wallet keeps paying. */
+    private fun CompiledInstruction.qualifiesForSponsoredRent(
         effect: SolanaGaslessInstructionRule.Effect.SponsoredRent,
         staticKeys: List<ByteArray>,
         walletIndex: Int,
-        sponsoredOwners: Set<Int>,
         possiblyClosedAccounts: Set<Int>,
-    ): Int? {
-        val payer = accountIndexes.getOrNull(effect.payerSlot)
-        val owner = accountIndexes.getOrNull(effect.ownerSlot)
-        val created = accountIndexes.getOrNull(effect.createdAccountSlot)
-        val isSponsored = walletIndex >= 0 && payer == walletIndex &&
-            (owner == walletIndex || owner in sponsoredOwners) &&
-            created != null && created !in possiblyClosedAccounts &&
+    ): Boolean {
+        val created = accountIndexes.getOrNull(effect.createdAccountSlot) ?: return false
+        return walletIndex >= 0 &&
+            (effect.accountCount == null || accountIndexes.size == effect.accountCount) &&
+            accountIndexes.getOrNull(effect.payerSlot) == walletIndex &&
+            (effect.ownerSlot == null || accountIndexes.getOrNull(effect.ownerSlot) == walletIndex) &&
+            accountIndexes.all { it < staticKeys.size } &&
+            created !in possiblyClosedAccounts &&
             hasProgramAt(effect.systemProgramSlot, staticKeys) { it.contentEquals(SYSTEM_PROGRAM_KEY) } &&
             hasProgramAt(effect.tokenProgramSlot, staticKeys) { it.contentEquals(TOKEN_PROGRAM_KEY) }
-        return created.takeIf { isSponsored }
     }
 
     /**
@@ -223,9 +224,13 @@ object SolanaTransactionHelper {
     private fun ByteArray?.isTokenProgram(): Boolean =
         this != null && (contentEquals(TOKEN_PROGRAM_KEY) || contentEquals(TOKEN_2022_PROGRAM_KEY))
 
-    private fun CompiledInstruction.mayCloseAccount(): Boolean {
+    private fun CompiledInstruction.mayCloseAccount(programId: ByteArray?): Boolean {
         val discriminator = data.firstOrNull()?.toInt()?.and(SolanaMessageFormat.BYTE_MASK) ?: return false
-        return discriminator == TOKEN_CLOSE_ACCOUNT || discriminator == TOKEN_BATCH
+        return when {
+            programId.isTokenProgram() -> discriminator == TOKEN_CLOSE_ACCOUNT || discriminator == TOKEN_BATCH
+            programId?.contentEquals(ASSOCIATED_TOKEN_PROGRAM_KEY) == true -> discriminator == ATA_RECOVER_NESTED
+            else -> false
+        }
     }
 
     private fun readInstructions(message: ByteArray, messageOffset: Int): InstructionLayout {
@@ -358,6 +363,23 @@ object SolanaTransactionHelper {
             Result.Failure(BlockchainSdkError.CustomError("Failed to replace Solana recent blockhash: ${e.message}"))
         }
     }
+
+    fun clearSignatures(transaction: ByteArray): Result<ByteArray> {
+        return try {
+            val parsed = parse(transaction)
+            val signaturesEnd = parsed.signaturesOffset + parsed.signatures.size * SIGNATURE_LENGTH
+            Result.Success(transaction.copyOf().apply { fill(0, parsed.signaturesOffset, signaturesEnd) })
+        } catch (e: BlockchainSdkError) {
+            Result.Failure(e)
+        } catch (e: Exception) {
+            Result.Failure(BlockchainSdkError.CustomError("Failed to clear Solana signatures: ${e.message}"))
+        }
+    }
+
+    /** Returns `false` for a malformed transaction. Never throws. */
+    fun usesDurableNonce(transaction: ByteArray): Boolean = runCatching {
+        messageLayout(transaction).hasDurableNonce
+    }.getOrDefault(false)
 
     /**
      * Whether [signerPublicKey] owns a signature slot in [transaction], i.e. whether [putSignature] would accept it.

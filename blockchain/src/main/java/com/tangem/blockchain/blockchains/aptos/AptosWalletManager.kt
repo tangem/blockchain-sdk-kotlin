@@ -39,16 +39,19 @@ internal class AptosWalletManager(
 
         val transaction = createTransactionInfo(destination, amount, gasUnitPrice)
 
-        val usedGasPriceUnit = networkService.calculateUsedGasPriceUnit(transaction)
-            .successOr { return it }
+        val usedGasPriceUnit = when (val result = networkService.calculateUsedGasPriceUnit(transaction)) {
+            is Result.Success -> result.data
+            is Result.Failure -> {
+                if (!isBalanceBelowFee(gasUnitPrice, TRANSFER_TO_EXISTING_ACCOUNT_GAS_UNITS)) return result
+                TRANSFER_TO_EXISTING_ACCOUNT_GAS_UNITS
+            }
+        }
 
         val gasLimit = usedGasPriceUnit * SUCCESS_TRANSACTION_SAFE_FACTOR
         return Result.Success(
             data = TransactionFee.Single(
                 Fee.Aptos(
-                    amount = amount.copy(
-                        value = BigDecimal(gasUnitPrice * gasLimit).movePointLeft(wallet.blockchain.decimals()),
-                    ),
+                    amount = amount.copy(value = calculateFeeValue(gasUnitPrice, gasLimit)),
                     gasUnitPrice = gasUnitPrice,
                     gasLimit = gasLimit.toLong(),
                 ),
@@ -122,6 +125,21 @@ internal class AptosWalletManager(
             .forEach { addTokenValue(value = it.first, token = it.second) }
     }
 
+    /**
+     * Nodes refuse to simulate a transfer from a balance that cannot cover the gas. A fee is still returned then, so
+     * the send is blocked by the balance validation instead of failing on the fee load. Below that balance the
+     * fallback fee can never be signed, while above it a refused simulation is a real error: some nodes check the
+     * balance against the max gas of the simulation and refuse wallets that can pay the actual fee.
+     */
+    private fun isBalanceBelowFee(gasUnitPrice: Long, usedGasUnits: Long): Boolean {
+        val balance = wallet.amounts[AmountType.Coin]?.value ?: return false
+        return balance < calculateFeeValue(gasUnitPrice, usedGasUnits * SUCCESS_TRANSACTION_SAFE_FACTOR)
+    }
+
+    private fun calculateFeeValue(gasUnitPrice: Long, gasLimit: Double): BigDecimal {
+        return BigDecimal(gasUnitPrice * gasLimit).movePointLeft(wallet.blockchain.decimals())
+    }
+
     private fun createTransactionInfo(destination: String, amount: Amount, gasUnitPrice: Long): AptosTransactionInfo {
         return AptosTransactionInfo(
             sequenceNumber = sequenceNumber,
@@ -144,5 +162,8 @@ internal class AptosWalletManager(
     private companion object {
         const val TRANSACTION_LIFETIME_IN_MIN = 5
         const val SUCCESS_TRANSACTION_SAFE_FACTOR = 1.5
+
+        /** Gas of a transfer to an existing account, measured on mainnet */
+        const val TRANSFER_TO_EXISTING_ACCOUNT_GAS_UNITS = 62L
     }
 }

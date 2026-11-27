@@ -17,6 +17,12 @@ internal class GaslessContractAddressFactory(
         return if (isV2) getV2ExecutorAddress() else getV1ExecutorAddress()
     }
 
+    /** The contract the relayer sends a V2 gasless transaction to; `null` where it is not known */
+    fun getV2EntryPointContractAddress(): String? = when (blockchain) {
+        Blockchain.Ethereum -> "0xf67E35Af6a18A01702e6c2F1E18a63c2fC3a528C"
+        else -> null
+    }
+
     private fun getV1ExecutorAddress(): String = when (blockchain) {
         Blockchain.Ethereum -> "0xe3014E9AB2739aDeF234B3829C79128746160178"
         Blockchain.BSC -> "0xe1d0BF13C427C4B2e25Df0CA29E1Faa2d10458f3"

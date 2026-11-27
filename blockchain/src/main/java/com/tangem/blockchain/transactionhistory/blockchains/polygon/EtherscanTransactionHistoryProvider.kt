@@ -160,7 +160,10 @@ internal class EtherscanTransactionHistoryProvider(
                 .toTransactionHistoryItems(walletAddress = formattedAddress, filterType = request.filterType)
                 .filterNot { item -> shouldExcludeFromHistory(filterType = request.filterType, item = item) }
 
-            val nextPage = if (response.result.transactions.isNullOrEmpty()) {
+            // Etherscan returns at most `offset` records, so a short page is the last one: asking for the next
+            // page only burns a call of the shared API key's rate limit
+            val loadedCount = response.result.transactions.orEmpty().size
+            val nextPage = if (loadedCount < request.pageSize) {
                 Page.LastPage
             } else {
                 Page.Next(pageToLoad.inc().toString())

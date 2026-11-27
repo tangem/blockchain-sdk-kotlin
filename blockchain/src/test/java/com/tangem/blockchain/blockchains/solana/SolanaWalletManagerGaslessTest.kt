@@ -128,7 +128,7 @@ internal class SolanaWalletManagerGaslessTest {
     }
 
     @Test
-    fun `GIVEN recipient without token account WHEN simulateGaslessTransaction with ATA rules THEN wallet keeps paying its rent`() =
+    fun `GIVEN recipient without token account WHEN simulateGaslessTransaction with ATA rules THEN sponsor pays its rent`() =
         runTest {
             // Arrange
             stubTokenTransferNetwork()
@@ -149,7 +149,10 @@ internal class SolanaWalletManagerGaslessTest {
             // Assert
             val ataProgram = Program.Id.splAssociatedTokenAccount.toByteArray().toList()
             assertThat(simulated[0].toList().windowed(ataProgram.size).any { it == ataProgram }).isTrue()
-            assertThat(simulated[1]).isEqualTo(simulated[0])
+            assertThat(simulated[1].size).isEqualTo(simulated[0].size)
+            val changed = simulated[0].indices.filter { simulated[0][it] != simulated[1][it] }
+            assertThat(changed).hasSize(1)
+            assertThat(simulated[1][changed.single()]).isEqualTo(0.toByte())
         }
 
     @Test

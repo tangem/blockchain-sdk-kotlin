@@ -1,12 +1,14 @@
 package com.tangem.blockchain.yieldsupply
 
 import com.tangem.blockchain.common.Amount
+import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.smartcontract.SmartContractCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.factory.EthereumYieldSupplyDeployCallData
 import com.tangem.blockchain.yieldsupply.providers.ethereum.yield.*
 import com.tangem.blockchain.yieldsupply.providers.YieldModuleUpgradeUnavailableException
 import com.tangem.blockchain.yieldsupply.providers.YieldModuleVersionIndeterminateException
 import com.tangem.blockchain.yieldsupply.providers.YieldModuleVersionStatus
+import java.math.BigDecimal
 import java.math.BigInteger
 
 /**
@@ -105,6 +107,56 @@ object YieldSupplyContractCallDataProviderFactory {
         )
 
     /**
+     * Provides call data for deploying a yield module that holds the wrapped native coin. The keeper never tops a
+     * wrapped native coin up, so its max network fee is zero, which the token deploy call data rejects.
+     *
+     * @param walletAddress The address of the wallet.
+     * @param wrappedNativeAddress The address of the wrapped native coin contract.
+     * @param blockchain The blockchain of the wrapped native coin.
+     * @return [SmartContractCallData] for `deployYieldModule(address,address,uint240)`.
+     */
+    fun getNativeDeployCallData(
+        walletAddress: String,
+        wrappedNativeAddress: String,
+        blockchain: Blockchain,
+    ): SmartContractCallData = EthereumYieldSupplyDeployCallData(
+        address = walletAddress,
+        tokenContractAddress = wrappedNativeAddress,
+        maxNetworkFee = zeroFee(blockchain),
+        isFeeRequired = false,
+    )
+
+    /**
+     * Provides call data for initializing the wrapped native coin in an existing yield module, with a zero max
+     * network fee as in [getNativeDeployCallData].
+     *
+     * @param wrappedNativeAddress The address of the wrapped native coin contract.
+     * @param blockchain The blockchain of the wrapped native coin.
+     * @return [SmartContractCallData] for `initYieldToken(address,uint240)`.
+     */
+    fun getNativeInitTokenCallData(wrappedNativeAddress: String, blockchain: Blockchain): SmartContractCallData =
+        EthereumYieldSupplyInitTokenCallData(
+            tokenContractAddress = wrappedNativeAddress,
+            maxNetworkFee = zeroFee(blockchain),
+            isFeeRequired = false,
+        )
+
+    /**
+     * Provides call data for reactivating the wrapped native coin in a yield module, with a zero max network fee as
+     * in [getNativeDeployCallData].
+     *
+     * @param wrappedNativeAddress The address of the wrapped native coin contract.
+     * @param blockchain The blockchain of the wrapped native coin.
+     * @return [SmartContractCallData] for `reactivateToken(address,uint240)`.
+     */
+    fun getNativeReactivateTokenCallData(wrappedNativeAddress: String, blockchain: Blockchain): SmartContractCallData =
+        EthereumYieldSupplyReactivateTokenCallData(
+            tokenContractAddress = wrappedNativeAddress,
+            maxNetworkFee = zeroFee(blockchain),
+            isFeeRequired = false,
+        )
+
+    /**
      * Provides call data for supplying the native coin sent with the transaction to the protocol.
      *
      * @return [SmartContractCallData] for `enterProtocolByOwnerWithNative()`.
@@ -194,4 +246,6 @@ object YieldSupplyContractCallDataProviderFactory {
         destinationAddress = destinationAddress,
         amount = amount,
     )
+
+    private fun zeroFee(blockchain: Blockchain): Amount = Amount(blockchain).copy(value = BigDecimal.ZERO)
 }

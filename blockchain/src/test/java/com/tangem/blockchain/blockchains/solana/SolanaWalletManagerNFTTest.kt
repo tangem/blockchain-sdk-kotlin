@@ -133,6 +133,38 @@ internal class SolanaWalletManagerNFTTest {
         verify(exactly = 0) { api.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SPACE) }
     }
 
+    @Test
+    fun `GIVEN core asset WHEN send THEN fetches the blockhash after authorization`() = runTest {
+        // Arrange
+        givenAccount(coreAsset, MplCoreProgram.programId, MplCoreAccountBytes.asset(wallet, null))
+        val events = mutableListOf<String>()
+        every { api.getLatestBlockhashInfo(any()) } answers {
+            events += BLOCKHASH
+            SolanaBlockhashInfo(blockhash = recipient.toBase58(), slot = 1, lastValidBlockHeight = 0)
+        }
+        every {
+            api.sendSignedTransaction(
+                signedTransaction = any(),
+                maxRetries = any(),
+                skipPreflight = any(),
+                preflightCommitment = any(),
+            )
+        } answers {
+            events += SENT
+            "hash"
+        }
+        val signer = RecordingTransactionSigner(events, signature = ByteArray(SIGNATURE_LENGTH))
+
+        // Act
+        val result = manager().send(nftTransaction(coreAsset), signer)
+
+        // Assert
+        assertThat(result).isInstanceOf(Result.Success::class.java)
+        assertThat(events)
+            .containsExactly(RecordingTransactionSigner.AUTHORIZED, BLOCKHASH, RecordingTransactionSigner.SIGNED, SENT)
+            .inOrder()
+    }
+
     private fun givenProgrammableNft() {
         givenAccount(pnftMint, SolanaTokenProgram.ID.TOKEN.value, ByteArray(MINT_SPACE))
         givenAccount(
@@ -206,6 +238,9 @@ internal class SolanaWalletManagerNFTTest {
         const val TOKEN_RECORD_RENT = 1_447_680L
         const val MINT_SPACE = 82
         const val SOL_DECIMALS = 9
+        const val SIGNATURE_LENGTH = 64
+        const val BLOCKHASH = "blockhash"
+        const val SENT = "sent"
         val UNLOCKED_TOKEN_RECORD = byteArrayOf(11, -1, 0)
     }
 }

@@ -302,6 +302,25 @@ internal class SolanaTransactionHelperTest {
     // endregion
 
     @Test
+    fun `clearSignatures zeroes every slot and keeps the message`() {
+        val transaction = byteArrayOf(0x02) +
+            ByteArray(SIGNATURE_LENGTH) { 0x01 } + ByteArray(SIGNATURE_LENGTH) { 0x02 } +
+            TWO_SIGNER_MESSAGE
+
+        val cleared = SolanaTransactionHelper.clearSignatures(transaction).dataOrFail()
+
+        val expected = byteArrayOf(0x02) + ByteArray(2 * SIGNATURE_LENGTH) + TWO_SIGNER_MESSAGE
+        Assert.assertArrayEquals(expected, cleared)
+    }
+
+    @Test
+    fun `clearSignatures returns failure for an empty transaction`() {
+        val result = SolanaTransactionHelper.clearSignatures(ByteArray(0))
+
+        Assert.assertTrue((result as Result.Failure).error is BlockchainSdkError.Solana.TransactionIsEmpty)
+    }
+
+    @Test
     fun `replaceRecentBlockhash swaps only the blockhash`() {
         val original = REAL_UNSIGNED_TRANSACTION.hexToBytes()
         val start = REAL_BLOCKHASH_OFFSET
@@ -364,6 +383,21 @@ internal class SolanaTransactionHelperTest {
             BlockchainSdkError.Solana.TransactionAlreadySigned,
             (result as Result.Failure).error,
         )
+    }
+
+    @Test
+    fun `usesDurableNonce detects an AdvanceNonceAccount first instruction`() {
+        Assert.assertTrue(SolanaTransactionHelper.usesDurableNonce(withSignaturePlaceholder(durableNonceMessage())))
+    }
+
+    @Test
+    fun `usesDurableNonce returns false for a regular transaction`() {
+        Assert.assertFalse(SolanaTransactionHelper.usesDurableNonce(REAL_UNSIGNED_TRANSACTION.hexToBytes()))
+    }
+
+    @Test
+    fun `usesDurableNonce returns false for a malformed transaction`() {
+        Assert.assertFalse(SolanaTransactionHelper.usesDurableNonce(ByteArray(0)))
     }
 
     @Test

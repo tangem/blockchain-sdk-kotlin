@@ -8,17 +8,21 @@ import com.tangem.blockchain.extensions.bigIntegerValue
 import com.tangem.blockchain.extensions.hexToFixedSizeBytes
 import com.tangem.common.extensions.hexToBytes
 import org.kethereum.extensions.toBytesPadded
+import java.math.BigInteger
 
 /**
  *  Call data for the method that deploys a new Yield Module contract
  *  for the specified owner address and token contract address.
  *
  *  Signature: `deployYieldModule(address,address,uint240)`
+ *
+ *  @param isFeeRequired false for a wrapped native coin: the keeper never tops it up, so its max fee is zero
  */
 class EthereumYieldSupplyDeployCallData(
     private val address: String,
     private val tokenContractAddress: String,
     private val maxNetworkFee: Amount,
+    private val isFeeRequired: Boolean = true,
 ) : SmartContractCallData {
     override val methodId: String = "0xcbeda14c"
     override val data: ByteArray
@@ -36,6 +40,6 @@ class EthereumYieldSupplyDeployCallData(
         val feeValue = maxNetworkFee.bigIntegerValue()
         return blockchain.validateAddress(address) && address.isNotZeroAddress() &&
             blockchain.validateAddress(tokenContractAddress) && tokenContractAddress.isNotZeroAddress() &&
-            feeValue != null && feeValue > java.math.BigInteger.ZERO
+            feeValue != null && (feeValue > BigInteger.ZERO || !isFeeRequired && feeValue == BigInteger.ZERO)
     }
 }

@@ -3,8 +3,10 @@ package com.tangem.blockchain.blockchains.solana
 import com.tangem.blockchain.blockchains.solana.solanaj.core.SolanaTransaction
 import com.tangem.blockchain.blockchains.solana.solanaj.core.createAssociatedSolanaTokenAddress
 import com.tangem.blockchain.blockchains.solana.solanaj.model.SolanaSplAccountInfo
+import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaAssociatedTokenProgram
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaComputeBudgetProgram
 import com.tangem.blockchain.blockchains.solana.solanaj.program.SolanaTokenProgram
+import com.tangem.blockchain.collectibles.providers.solana.GachaVaultProgram
 import com.tangem.blockchain.common.Amount
 import com.tangem.blockchain.common.AmountType
 import com.tangem.blockchain.common.BlockchainSdkError
@@ -18,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.p2p.solanaj.core.PublicKey
 import org.p2p.solanaj.core.TransactionInstruction
-import org.p2p.solanaj.programs.AssociatedTokenProgram
 import org.p2p.solanaj.programs.Program
 import org.p2p.solanaj.programs.SystemProgram
 import java.math.BigDecimal
@@ -30,7 +31,22 @@ internal class SolanaTransactionBuilder(
 
     private val multiplierResolver = SolanaScaledUiAmountMultiplierResolver(multiNetworkProvider)
 
+    private val supportedProgramIds = listOf(
+        Program.Id.system,
+        GachaVaultProgram.MAINNET.programId,
+    ).map { it.toBase58() }
+
     suspend fun buildUnsignedTransaction(
+        destinationAddress: String,
+        amount: Amount,
+        ownerAccountInfo: Pair<SolanaSplAccountInfo, SolanaTokenProgram.ID>?,
+    ): Result<SolanaTransaction> {
+        val transaction = buildTransactionWithoutBlockhash(destinationAddress, amount, ownerAccountInfo)
+            .successOr { return it }
+        return setLatestBlockhash(transaction)
+    }
+
+    suspend fun buildTransactionWithoutBlockhash(
         destinationAddress: String,
         amount: Amount,
         ownerAccountInfo: Pair<SolanaSplAccountInfo, SolanaTokenProgram.ID>?,
@@ -57,18 +73,24 @@ internal class SolanaTransactionBuilder(
         computeUnitLimit: Int,
         computeUnitPrice: Long,
     ): Result<SolanaTransaction> {
-        val recentBlockHash = multiNetworkProvider.performRequest {
-            getLatestBlockhashInfo()
-        }.successOr { return Result.Failure(it.error) }.blockhash
+        return setLatestBlockhash(buildTransactionWithoutBlockhash(instructions, computeUnitLimit, computeUnitPrice))
+    }
 
-        val transaction = SolanaTransaction(account).apply {
-            addInstruction(SolanaComputeBudgetProgram.setComputeUnitPrice(microLamports = computeUnitPrice))
-            addInstruction(SolanaComputeBudgetProgram.setComputeUnitLimit(units = computeUnitLimit))
+    fun buildTransactionWithoutBlockhash(
+        instructions: List<TransactionInstruction>,
+        computeUnitLimit: Int,
+        computeUnitPrice: Long,
+    ): SolanaTransaction = SolanaTransaction(account).apply {
+        addInstruction(SolanaComputeBudgetProgram.setComputeUnitPrice(microLamports = computeUnitPrice))
+        addInstruction(SolanaComputeBudgetProgram.setComputeUnitLimit(units = computeUnitLimit))
+        instructions.forEach(::addInstruction)
+    }
 
-            instructions.forEach(::addInstruction)
-            setRecentBlockHash(recentBlockHash)
-        }
-
+    suspend fun setLatestBlockhash(transaction: SolanaTransaction): Result<SolanaTransaction> {
+        val recentBlockHash = multiNetworkProvider.performRequest { getLatestBlockhashInfo() }
+            .successOr { return it }
+            .blockhash
+        transaction.setRecentBlockHash(recentBlockHash)
         return Result.Success(transaction)
     }
 
@@ -78,17 +100,19 @@ internal class SolanaTransactionBuilder(
         }
     }
 
-    private suspend fun buildUnsignedCoinTransaction(
+    private fun buildUnsignedCoinTransaction(
         destinationAddress: String,
         amount: BigDecimal,
     ): Result<SolanaTransaction> {
         val destinationAccount = PublicKey(destinationAddress)
         val lamports = SolanaValueConverter.toLamports(amount)
 
-        return buildUnsignedTransaction(
-            instructions = listOf(SystemProgram.transfer(account, destinationAccount, lamports)),
-            computeUnitLimit = DEFAULT_CU_LIMIT,
-            computeUnitPrice = DEFAULT_CU_PRICE,
+        return Result.Success(
+            buildTransactionWithoutBlockhash(
+                instructions = listOf(SystemProgram.transfer(account, destinationAccount, lamports)),
+                computeUnitLimit = DEFAULT_CU_LIMIT,
+                computeUnitPrice = DEFAULT_CU_PRICE,
+            ),
         )
     }
 
@@ -134,17 +158,12 @@ internal class SolanaTransactionBuilder(
                 token = token,
                 amount = adjustedAmount,
             ).successOr { return Result.Failure(it.error) }
-
-            val recentBlockHash = multiNetworkProvider.performRequest {
-                getLatestBlockhashInfo()
-            }.successOr { return it }.blockhash
-            setRecentBlockHash(recentBlockHash)
         }
 
         return Result.Success(transaction)
     }
 
-    private suspend fun getDestinationAssociatedSolanaTokenAddressIfNeeded(
+    internal suspend fun getDestinationAssociatedSolanaTokenAddressIfNeeded(
         destinationAccount: PublicKey,
         mint: PublicKey,
         tokenProgramId: SolanaTokenProgram.ID,
@@ -164,14 +183,15 @@ internal class SolanaTransactionBuilder(
             }
         }
 
-        val systemProgramId = Program.Id.system.toBase58()
+        val accountData = accountInfo.value.data
+
         if (SolanaTokenProgram.isTokenProgram(accountInfo.value.owner) &&
-            mint.toBase58() == accountInfo.value.data.parsed.info.mint
+            mint.toBase58() == accountData?.parsed?.info?.mint
         ) {
             // 2. detect if destination address is already a SPLToken address
             return kotlin.Result.success(destinationAccount)
-        } else if (accountInfo.value.owner == systemProgramId) {
-            // 3. if not and owner is system program -> create spl address
+        } else if (accountInfo.value.owner in supportedProgramIds) {
+            // 3. if not and owner is one of the supported programs -> create spl address
             return createAssociatedSolanaTokenAddress(
                 account = destinationAccount,
                 mint = mint,
@@ -212,13 +232,13 @@ internal class SolanaTransactionBuilder(
         ).let(::addInstruction)
 
         if (!isDestinationAccountExists) {
-            AssociatedTokenProgram.createAssociatedTokenAccountInstruction(
-                /* associatedProgramId = */ Program.Id.splAssociatedTokenAccount,
-                /* programId = */ tokenProgramId.value,
-                /* mint = */ mint,
-                /* associatedAccount = */ destinationAssociatedAccount,
-                /* owner = */ destinationAccount,
-                /* payer = */ account,
+            // Six accounts: the solanaj builder adds the rent sysvar, which the gasless service refuses to sponsor
+            SolanaAssociatedTokenProgram.createIdempotentInstruction(
+                payer = account,
+                associatedAccount = destinationAssociatedAccount,
+                owner = destinationAccount,
+                mint = mint,
+                tokenProgramId = tokenProgramId,
             ).let(::addInstruction)
         }
 

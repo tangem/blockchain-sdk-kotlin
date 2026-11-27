@@ -1,6 +1,5 @@
 package com.tangem.blockchain.blockchains.solana
 
-import android.os.SystemClock
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -292,13 +291,8 @@ internal class SolanaNetworkService(
         }
     }
 
-    suspend fun sendTransaction(signedTransaction: ByteArray, startSendingTimestamp: Long): Result<String> {
-        return withContext(Dispatchers.IO) {
-            val elapsedTime = SystemClock.elapsedRealtime() - startSendingTimestamp
-
-            delay(START_DELAY - elapsedTime)
-            trySend(signedTransaction)
-        }
+    suspend fun sendTransaction(signedTransaction: ByteArray): Result<String> {
+        return withContext(Dispatchers.IO) { trySend(signedTransaction) }
     }
 
     private suspend fun trySend(signedTransaction: ByteArray, repeat: Int = MAX_RETRY_COUNT): Result<String> {
@@ -407,8 +401,6 @@ internal class SolanaNetworkService(
     }
 
     companion object {
-        // According to blockchain specifications and blockchain analytics
-        const val START_DELAY = 15_000L
         const val RETRY_DELAY = 3_000L
         const val MAX_RETRY_COUNT = 5
         // Error message if blockhash not found, no code provided by RpcException
