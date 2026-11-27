@@ -3,7 +3,6 @@ package com.tangem.blockchain.nft.providers.moralis
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.common.di.DepsContainer
 import com.tangem.blockchain.common.logging.AddHeaderInterceptor
-import com.tangem.blockchain.common.logging.Logger
 import com.tangem.blockchain.common.moralis.MoralisConstants
 import com.tangem.blockchain.network.createRetrofitInstance
 import com.tangem.blockchain.nft.NFTProvider
@@ -17,37 +16,29 @@ import com.tangem.blockchain.nft.providers.moralis.solana.MoralisSolanaLegacyNFT
 import com.tangem.blockchain.nft.providers.moralis.solana.Page
 import com.tangem.blockchain.nft.providers.moralis.solana.network.MoralisSolanaApi
 import com.tangem.blockchain.nft.providers.moralis.solana.network.MoralisWalletNFTsApi
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 internal class MoralisSolanaNFTProvider(
     private val blockchain: Blockchain,
-    private val apiKey: String?,
+    private val moralisSolanaApi: MoralisSolanaApi,
+    private val walletNFTsApi: MoralisWalletNFTsApi,
 ) : NFTProvider {
-
-    private val moralisSolanaApi = createRetrofitInstance(
-        baseUrl = MoralisConstants.SOLANA_GATEWAY_API_URL,
-        headerInterceptors = listOf(
-            AddHeaderInterceptor(
-                headers = buildMap {
-                    apiKey?.let { put(MoralisConstants.API_KEY_HEADER, it) }
-                },
-            ),
-        ),
-    ).create(MoralisSolanaApi::class.java)
-
-    private val walletNFTsApi = createRetrofitInstance(
-        baseUrl = MoralisConstants.API_URL,
-        headerInterceptors = listOf(
-            AddHeaderInterceptor(headers = buildMap { apiKey?.let { put(MoralisConstants.API_KEY_HEADER, it) } }),
-        ),
-    ).create(MoralisWalletNFTsApi::class.java)
 
     private val paginator = MoralisCursorPaginator()
     private val coreMapper = MoralisSolanaCoreNFTMapper(blockchain)
     private val legacyMapper = MoralisSolanaLegacyNFTMapper(blockchain)
 
+    constructor(blockchain: Blockchain, apiKey: String?) : this(
+        blockchain = blockchain,
+        moralisSolanaApi = createApi(MoralisConstants.SOLANA_GATEWAY_API_URL, apiKey),
+        walletNFTsApi = createApi(MoralisConstants.API_URL, apiKey),
+    )
+
+    /**
+     * Fails when any Moralis call fails, even if the other one answered: a partial list can't be told from a complete
+     * one, and replacing the cached list with it would hide the user's NFTs.
+     */
     override suspend fun getCollections(walletAddress: String): List<NFTCollection> = coroutineScope {
         val core = if (DepsContainer.blockchainFeatureToggles.isSolanaCoreNftEnabled) {
             async { getCoreCollections(walletAddress) }
@@ -58,28 +49,17 @@ internal class MoralisSolanaNFTProvider(
         MoralisSolanaCollectionsMerger.merge(legacy = legacy, core = core?.await().orEmpty())
     }
 
-    private suspend fun getCoreCollections(walletAddress: String): List<NFTCollection> = try {
-        loadCoreCollections(walletAddress)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-        Logger.logNetwork("$LOG_TAG Core NFTs dropped, legacy list kept: $e")
-        emptyList()
-    }
-
-    private suspend fun loadCoreCollections(walletAddress: String): List<NFTCollection> {
+    private suspend fun getCoreCollections(walletAddress: String): List<NFTCollection> {
         val items = paginator.loadAll { cursor ->
             val response = walletNFTsApi.getWalletNFTs(
                 address = walletAddress,
                 tokenStandards = SolanaNFTTokenStandard.MPL_CORE,
                 cursor = cursor,
             )
-            // Moralis reports a failed chain inside an HTTP 200, alongside whatever the page still holds. Throwing
-            // here would drop that page, so the failure is only logged and the read goes on.
+            // Moralis reports a failed chain inside an HTTP 200, alongside whatever the page still holds. That page
+            // may be incomplete, so it fails like any other.
             val failedChains = response.meta?.failedChains
-            if (!failedChains.isNullOrEmpty()) {
-                Logger.logNetwork("$LOG_TAG Moralis failed chains: $failedChains")
-            }
+            if (!failedChains.isNullOrEmpty()) error("Moralis failed chains: $failedChains")
             Page(items = response.result.orEmpty(), nextCursor = response.cursor)
         }
         return coreMapper.toCollections(items, owner = walletAddress)
@@ -114,6 +94,11 @@ internal class MoralisSolanaNFTProvider(
     }
 
     private companion object {
-        const val LOG_TAG = "MoralisSolanaNFTProvider"
+        inline fun <reified T> createApi(baseUrl: String, apiKey: String?): T = createRetrofitInstance(
+            baseUrl = baseUrl,
+            headerInterceptors = listOf(
+                AddHeaderInterceptor(headers = buildMap { apiKey?.let { put(MoralisConstants.API_KEY_HEADER, it) } }),
+            ),
+        ).create(T::class.java)
     }
 }

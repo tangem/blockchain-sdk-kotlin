@@ -67,31 +67,60 @@ internal class MoralisCursorPaginatorTest {
     }
 
     @Test
-    fun `GIVEN a later page keeps failing WHEN load THEN loaded items are returned after one retry`() = runTest {
+    fun `GIVEN a page fails WHEN load THEN it is retried after a pause`() = runTest {
+        // Arrange
+        val requestTimes = mutableListOf<Long>()
+
+        // Act
+        MoralisCursorPaginator().loadAll { _ ->
+            requestTimes += testScheduler.currentTime
+            if (requestTimes.size == 1) error("429") else Page(listOf(1), null)
+        }
+
+        // Assert
+        assertThat(requestTimes).containsExactly(0L, 1_000L).inOrder()
+    }
+
+    @Test
+    fun `GIVEN a later page keeps failing WHEN load THEN the read fails after one retry`() = runTest {
         // Arrange
         val requested = mutableListOf<String?>()
 
         // Act
-        val items = MoralisCursorPaginator().loadAll { cursor ->
-            requested += cursor
-            if (cursor == null) Page(listOf(1), "a") else error("timeout")
+        val error = failure {
+            MoralisCursorPaginator().loadAll { cursor ->
+                requested += cursor
+                if (cursor == null) Page(listOf(1), "a") else error("timeout")
+            }
         }
 
         // Assert
-        assertThat(items).containsExactly(1)
+        assertThat(error).hasMessageThat().isEqualTo("timeout")
         assertThat(requested).containsExactly(null, "a", "a").inOrder()
     }
 
     @Test
-    fun `first page failing twice gives nothing`() = runTest {
+    fun `GIVEN the first page keeps failing WHEN load THEN the read fails after one retry`() = runTest {
+        // Arrange
         var calls = 0
 
-        val items = MoralisCursorPaginator().loadAll<Int> {
-            calls++
-            error("timeout")
+        // Act
+        val error = failure {
+            MoralisCursorPaginator().loadAll<Int> {
+                calls++
+                error("timeout")
+            }
         }
 
-        assertThat(items).isEmpty()
+        // Assert
+        assertThat(error).hasMessageThat().isEqualTo("timeout")
         assertThat(calls).isEqualTo(2)
+    }
+
+    private suspend fun failure(block: suspend () -> Unit): Exception? = try {
+        block()
+        null
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        e
     }
 }
