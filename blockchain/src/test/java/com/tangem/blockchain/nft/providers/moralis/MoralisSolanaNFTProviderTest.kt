@@ -43,10 +43,7 @@ internal class MoralisSolanaNFTProviderTest {
         previousDeps = runCatching {
             DepsContainer.blockchainSdkConfig to DepsContainer.blockchainFeatureToggles
         }.getOrNull()
-        DepsContainer.onInit(
-            config = mockk(relaxed = true),
-            featureToggles = BlockchainFeatureToggles(isYieldSupplyEnabled = false, isSolanaCoreNftEnabled = true),
-        )
+        setToggles(isSolanaPnftUniversalApiEnabled = false)
         coEvery { legacyApi.getNFTAssets(address = OWNER) } returns legacy()
     }
 
@@ -75,6 +72,35 @@ internal class MoralisSolanaNFTProviderTest {
                 "CoreAsset1111111111111111111111111111111111",
                 "CoreAsset2222222222222222222222222222222222",
             )
+    }
+
+    @Test
+    fun `GIVEN pNFT toggle is on WHEN getCollections THEN Core and pNFT standards are requested`() = runTest {
+        // Arrange
+        setToggles(isSolanaPnftUniversalApiEnabled = true)
+        coEvery { walletApi.getWalletNFTs(address = OWNER, tokenStandards = any(), cursor = null) } returns
+            wallet(MoralisSolanaFixtures.coreResponse).copy(cursor = null)
+
+        // Act
+        provider.getCollections(OWNER)
+
+        // Assert
+        coVerify(exactly = 1) {
+            walletApi.getWalletNFTs(address = OWNER, tokenStandards = "MplCore,ProgrammableNft", cursor = null)
+        }
+    }
+
+    @Test
+    fun `GIVEN pNFT toggle is off WHEN getCollections THEN only Core is requested`() = runTest {
+        // Arrange
+        coEvery { walletApi.getWalletNFTs(address = OWNER, tokenStandards = any(), cursor = null) } returns
+            wallet(MoralisSolanaFixtures.coreResponse).copy(cursor = null)
+
+        // Act
+        provider.getCollections(OWNER)
+
+        // Assert
+        coVerify(exactly = 1) { walletApi.getWalletNFTs(address = OWNER, tokenStandards = "MplCore", cursor = null) }
     }
 
     @Test
@@ -158,6 +184,17 @@ internal class MoralisSolanaNFTProviderTest {
         null
     } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
         e
+    }
+
+    private fun setToggles(isSolanaPnftUniversalApiEnabled: Boolean) {
+        DepsContainer.onInit(
+            config = mockk(relaxed = true),
+            featureToggles = BlockchainFeatureToggles(
+                isYieldSupplyEnabled = false,
+                isSolanaCoreNftEnabled = true,
+                isSolanaPnftUniversalApiEnabled = isSolanaPnftUniversalApiEnabled,
+            ),
+        )
     }
 
     private fun legacy() = requireNotNull(legacyAdapter.fromJson(MoralisSolanaFixtures.legacyOneAddressVariousNames))

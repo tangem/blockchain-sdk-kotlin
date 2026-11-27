@@ -11,8 +11,8 @@ import com.tangem.blockchain.nft.models.NFTCollection
 import com.tangem.blockchain.nft.models.SolanaNFTTokenStandard
 import com.tangem.blockchain.nft.providers.moralis.solana.MoralisCursorPaginator
 import com.tangem.blockchain.nft.providers.moralis.solana.MoralisSolanaCollectionsMerger
-import com.tangem.blockchain.nft.providers.moralis.solana.MoralisSolanaCoreNFTMapper
 import com.tangem.blockchain.nft.providers.moralis.solana.MoralisSolanaLegacyNFTMapper
+import com.tangem.blockchain.nft.providers.moralis.solana.MoralisSolanaWalletNFTMapper
 import com.tangem.blockchain.nft.providers.moralis.solana.Page
 import com.tangem.blockchain.nft.providers.moralis.solana.network.MoralisSolanaApi
 import com.tangem.blockchain.nft.providers.moralis.solana.network.MoralisWalletNFTsApi
@@ -26,7 +26,7 @@ internal class MoralisSolanaNFTProvider(
 ) : NFTProvider {
 
     private val paginator = MoralisCursorPaginator()
-    private val coreMapper = MoralisSolanaCoreNFTMapper(blockchain)
+    private val walletMapper = MoralisSolanaWalletNFTMapper(blockchain)
     private val legacyMapper = MoralisSolanaLegacyNFTMapper(blockchain)
 
     constructor(blockchain: Blockchain, apiKey: String?) : this(
@@ -40,20 +40,21 @@ internal class MoralisSolanaNFTProvider(
      * one, and replacing the cached list with it would hide the user's NFTs.
      */
     override suspend fun getCollections(walletAddress: String): List<NFTCollection> = coroutineScope {
-        val core = if (DepsContainer.blockchainFeatureToggles.isSolanaCoreNftEnabled) {
-            async { getCoreCollections(walletAddress) }
+        val wallet = if (DepsContainer.blockchainFeatureToggles.isSolanaCoreNftEnabled) {
+            async { getWalletCollections(walletAddress) }
         } else {
             null
         }
         val legacy = getLegacyCollections(walletAddress)
-        MoralisSolanaCollectionsMerger.merge(legacy = legacy, core = core?.await().orEmpty())
+        MoralisSolanaCollectionsMerger.merge(legacy = legacy, wallet = wallet?.await().orEmpty())
     }
 
-    private suspend fun getCoreCollections(walletAddress: String): List<NFTCollection> {
+    private suspend fun getWalletCollections(walletAddress: String): List<NFTCollection> {
+        val tokenStandards = walletTokenStandards()
         val items = paginator.loadAll { cursor ->
             val response = walletNFTsApi.getWalletNFTs(
                 address = walletAddress,
-                tokenStandards = SolanaNFTTokenStandard.MPL_CORE,
+                tokenStandards = tokenStandards.joinToString(separator = ","),
                 cursor = cursor,
             )
             // Moralis reports a failed chain inside an HTTP 200, alongside whatever the page still holds. That page
@@ -62,8 +63,15 @@ internal class MoralisSolanaNFTProvider(
             if (!failedChains.isNullOrEmpty()) error("Moralis failed chains: $failedChains")
             Page(items = response.result.orEmpty(), nextCursor = response.cursor)
         }
-        return coreMapper.toCollections(items, owner = walletAddress)
+        return walletMapper.toCollections(items, owner = walletAddress, tokenStandards = tokenStandards)
     }
+
+    private fun walletTokenStandards(): Set<String> =
+        if (DepsContainer.blockchainFeatureToggles.isSolanaPnftUniversalApiEnabled) {
+            setOf(SolanaNFTTokenStandard.MPL_CORE, SolanaNFTTokenStandard.PROGRAMMABLE_NFT)
+        } else {
+            setOf(SolanaNFTTokenStandard.MPL_CORE)
+        }
 
     private suspend fun getLegacyCollections(walletAddress: String): List<NFTCollection> =
         legacyMapper.toCollections(moralisSolanaApi.getNFTAssets(address = walletAddress), owner = walletAddress)

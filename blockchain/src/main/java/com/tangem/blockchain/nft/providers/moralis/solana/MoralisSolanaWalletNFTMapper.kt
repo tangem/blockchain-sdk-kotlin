@@ -7,22 +7,30 @@ import com.tangem.blockchain.nft.extensions.nullIfEmpty
 import com.tangem.blockchain.nft.extensions.removeUrlQuery
 import com.tangem.blockchain.nft.models.NFTAsset
 import com.tangem.blockchain.nft.models.NFTCollection
-import com.tangem.blockchain.nft.models.SolanaNFTTokenStandard
 import com.tangem.blockchain.nft.providers.moralis.solana.network.MoralisWalletNFTsResponse
 import java.math.BigInteger
 
-/** A Core asset has no mint: the asset account address is its identifier, and its amount is always one. */
-internal class MoralisSolanaCoreNFTMapper(private val blockchain: Blockchain) {
+/**
+ * Maps the wallet NFTs API items of the requested token standards: Metaplex Core assets and, behind a toggle, pNFTs,
+ * whose attributes the legacy endpoint misses for some collections (Collector Crypt). A Core asset has no mint: the
+ * asset account address is its identifier, and its amount is always one, as for any pNFT.
+ */
+internal class MoralisSolanaWalletNFTMapper(private val blockchain: Blockchain) {
 
-    fun toCollections(items: List<MoralisWalletNFTsResponse.Item>, owner: String): List<NFTCollection> = items
-        .filter { it.tokenStandard == SolanaNFTTokenStandard.MPL_CORE }
+    fun toCollections(
+        items: List<MoralisWalletNFTsResponse.Item>,
+        owner: String,
+        tokenStandards: Set<String>,
+    ): List<NFTCollection> = items
+        .filter { it.tokenStandard in tokenStandards }
         .mapNotNull { item ->
             val tokenAddress = item.tokenAddress?.nullIfEmpty() ?: run {
-                Logger.logNetwork("$LOG_TAG Core asset without tokenAddress, collection=${item.collection?.address}")
+                Logger.logNetwork("$LOG_TAG Asset without tokenAddress, collection=${item.collection?.address}")
                 return@mapNotNull null
             }
             item to tokenAddress
         }
+        .distinctBy { (_, tokenAddress) -> tokenAddress }
         .groupBy { (item, _) ->
             NFTCollection.Identifier.Solana(collectionAddress = item.collection?.address?.nullIfEmpty())
         }
@@ -90,6 +98,6 @@ internal class MoralisSolanaCoreNFTMapper(private val blockchain: Blockchain) {
     }
 
     private companion object {
-        const val LOG_TAG = "MoralisSolanaCoreNFTMapper"
+        const val LOG_TAG = "MoralisSolanaWalletNFTMapper"
     }
 }
