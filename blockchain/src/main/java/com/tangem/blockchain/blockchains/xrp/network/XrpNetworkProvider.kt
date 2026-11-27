@@ -16,6 +16,9 @@ internal interface XrpNetworkProvider : NetworkProvider {
     suspend fun getSequence(address: String): Result<Long>
     suspend fun checkDestinationTagRequired(address: String): Boolean
     suspend fun getAccountTransactions(request: XrpAccountTxRequest): Result<XrpAccountTxResponse>
+
+    /** Reserve every account must hold to exist, as the network requires it now, scaled by the blockchain decimals */
+    suspend fun getReserveBase(): Result<BigDecimal>
 }
 
 /**
@@ -54,6 +57,7 @@ internal data class XrpTransactionMarker(val ledger: Long, val seq: Long)
  * @property feeInDrops        fee in drops, i.e. not scaled by the blockchain decimals
  * @property date              seconds since the Ripple Epoch
  * @property transactionResult engine result code of the transaction, `tesSUCCESS` if it succeeded
+
  */
 internal data class XrpTransaction(
     val hash: String,
@@ -68,6 +72,7 @@ internal data class XrpTransaction(
     val date: Long?,
     val isValidated: Boolean,
     val transactionResult: String?,
+    val createdAccounts: List<String> = emptyList(),
 )
 
 internal sealed interface XrpTransactionAmount {

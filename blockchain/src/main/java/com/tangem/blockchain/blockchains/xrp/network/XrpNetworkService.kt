@@ -5,6 +5,7 @@ import com.tangem.blockchain.common.Token
 import com.tangem.blockchain.extensions.Result
 import com.tangem.blockchain.extensions.SimpleResult
 import com.tangem.blockchain.network.MultiNetworkProvider
+import java.math.BigDecimal
 
 internal class XrpNetworkService(providers: List<XrpNetworkProvider>, blockchain: Blockchain) : XrpNetworkProvider {
 
@@ -39,4 +40,7 @@ internal class XrpNetworkService(providers: List<XrpNetworkProvider>, blockchain
 
     override suspend fun getAccountTransactions(request: XrpAccountTxRequest): Result<XrpAccountTxResponse> =
         multiProvider.performRequest(XrpNetworkProvider::getAccountTransactions, request)
+
+    override suspend fun getReserveBase(): Result<BigDecimal> =
+        multiProvider.performRequest(XrpNetworkProvider::getReserveBase)
 }

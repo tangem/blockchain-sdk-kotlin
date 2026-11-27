@@ -66,26 +66,81 @@ internal class XrpTransactionHistoryProvider(
             marker = request.pageToLoad?.let(::decodeMarker),
         )
 
-        return when (val result = networkProvider.getAccountTransactions(accountTxRequest)) {
-            is Result.Success -> {
-                val items = result.data.transactions
-                    .mapNotNull { it.toTransactionHistoryItem(request.address, request.filterType) }
-                    .filterNot { item ->
-                        // Only plain transfers are subject to the shared zero-amount filter. The other supported
-                        // types report a zero amount by design, yet they belong in the history of their currency
-                        item.type == TransactionHistoryItem.TransactionType.Transfer &&
-                            shouldExcludeFromHistory(filterType = request.filterType, item = item)
-                    }
-
-                Result.Success(
-                    PaginationWrapper(
-                        nextPage = result.data.marker?.let { Page.Next(encodeMarker(it)) } ?: Page.LastPage,
-                        items = items,
-                    ),
-                )
-            }
-            is Result.Failure -> result
+        val page = when (val result = networkProvider.getAccountTransactions(accountTxRequest)) {
+            is Result.Success -> result.data
+            is Result.Failure -> return result
         }
+        val isActivationPage = request.filterType == TransactionHistoryRequest.FilterType.Coin &&
+            page.transactions.any { it.activatesAccount(request.address) }
+        val reserveBase = if (isActivationPage) {
+            when (val result = networkProvider.getReserveBase()) {
+                is Result.Success -> result.data
+                is Result.Failure -> return result
+            }
+        } else {
+            null
+        }
+
+        val items = page.transactions
+            .flatMap { it.toTransactionHistoryItems(request.address, request.filterType, reserveBase) }
+            .filterNot { item ->
+                // Only plain transfers are subject to the shared zero-amount filter. The other supported
+                // types report a zero amount by design, yet they belong in the history of their currency
+                item.type == TransactionHistoryItem.TransactionType.Transfer &&
+                    shouldExcludeFromHistory(filterType = request.filterType, item = item)
+            }
+
+        return Result.Success(
+            PaginationWrapper(
+                nextPage = page.marker?.let { Page.Next(encodeMarker(it)) } ?: Page.LastPage,
+                items = items,
+            ),
+        )
+    }
+
+    /** `Payment` that created the `AccountRoot` of [walletAddress], i.e. the first funds the account received */
+    private fun XrpTransaction.activatesAccount(walletAddress: String): Boolean {
+        return transactionType == PAYMENT_TRANSACTION_TYPE &&
+            transactionResult == SUCCESS_RESULT &&
+            walletAddress in createdAccounts
+    }
+
+    /**
+
+     * account. The activation is not a transaction of its own, so it takes the hash, the date and the status of the
+     * `Payment`, while the `Payment` itself is shown as usual.
+     */
+    private fun XrpTransaction.toTransactionHistoryItems(
+        walletAddress: String,
+        filterType: TransactionHistoryRequest.FilterType,
+        reserveBase: BigDecimal?,
+    ): List<TransactionHistoryItem> {
+        val item = toTransactionHistoryItem(walletAddress, filterType)
+        val activation = reserveBase
+            ?.takeIf { filterType == TransactionHistoryRequest.FilterType.Coin && activatesAccount(walletAddress) }
+            ?.let { toAccountActivationItem(walletAddress = walletAddress, reserveBase = it) }
+
+        return listOfNotNull(item, activation)
+    }
+
+    private fun XrpTransaction.toAccountActivationItem(
+        walletAddress: String,
+        reserveBase: BigDecimal,
+    ): TransactionHistoryItem {
+        return TransactionHistoryItem(
+            txHash = hash,
+            timestamp = timestampMillis(),
+            isOutgoing = true,
+            destinationType = TransactionHistoryItem.DestinationType.Single(
+                addressType = TransactionHistoryItem.AddressType.User(walletAddress),
+            ),
+            sourceType = TransactionHistoryItem.SourceType.Single(address = walletAddress),
+            status = extractStatus(),
+            type = TransactionHistoryItem.TransactionType.AccountActivation,
+            amount = Amount(value = reserveBase, blockchain = blockchain, type = AmountType.Coin),
+            // The fee of the activating `Payment` is paid by its sender and is already shown in its own item
+            fee = Amount(blockchain = blockchain, value = BigDecimal.ZERO),
+        )
     }
 
     private fun XrpTransaction.toTransactionHistoryItem(
@@ -99,7 +154,7 @@ internal class XrpTransactionHistoryProvider(
 
         return TransactionHistoryItem(
             txHash = hash,
-            timestamp = date?.let { TimeUnit.SECONDS.toMillis(it + RIPPLE_EPOCH_OFFSET_SECONDS) } ?: 0L,
+            timestamp = timestampMillis(),
             isOutgoing = historyAmount.isOutgoing,
             destinationType = TransactionHistoryItem.DestinationType.Single(
                 addressType = TransactionHistoryItem.AddressType.User(extractDestination(walletAddress)),
@@ -110,6 +165,10 @@ internal class XrpTransactionHistoryProvider(
             amount = historyAmount.toAmount(filterType),
             fee = Amount(blockchain = blockchain, value = fee),
         )
+    }
+
+    private fun XrpTransaction.timestampMillis(): Long {
+        return date?.let { TimeUnit.SECONDS.toMillis(it + RIPPLE_EPOCH_OFFSET_SECONDS) } ?: 0L
     }
 
     private fun XrpHistoryAmount.toAmount(filterType: TransactionHistoryRequest.FilterType): Amount {

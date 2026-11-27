@@ -19,6 +19,7 @@ import com.tangem.blockchain.transactionhistory.TransactionHistoryState
 import com.tangem.blockchain.transactionhistory.models.TransactionHistoryItem
 import com.tangem.blockchain.transactionhistory.models.TransactionHistoryRequest
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -504,6 +505,102 @@ class XrpTransactionHistoryProviderTest {
 
     // endregion
 
+    // region reserves
+
+    @Test
+    fun `payment that created the account is followed by the account activation`() = runTest {
+        val activatingPayment = payment(
+            account = COUNTERPARTY,
+            destination = WALLET,
+            createdAccounts = listOf(WALLET),
+        )
+        coEvery { networkProvider.getAccountTransactions(any()) } returns success(activatingPayment)
+        coEvery { networkProvider.getReserveBase() } returns Result.Success(RESERVE_BASE)
+
+        val items = provider.coinHistory()
+
+        assertThat(items.map { it.type }).containsExactly(
+            TransactionHistoryItem.TransactionType.Transfer,
+            TransactionHistoryItem.TransactionType.AccountActivation,
+        ).inOrder()
+        assertThat(items.last()).isEqualTo(
+            TransactionHistoryItem(
+                txHash = HASH,
+                timestamp = 1_755_609_600_000L,
+                isOutgoing = true,
+                destinationType = TransactionHistoryItem.DestinationType.Single(
+                    addressType = TransactionHistoryItem.AddressType.User(WALLET),
+                ),
+                sourceType = TransactionHistoryItem.SourceType.Single(address = WALLET),
+                status = TransactionHistoryItem.TransactionStatus.Confirmed,
+                type = TransactionHistoryItem.TransactionType.AccountActivation,
+                amount = Amount(value = BigDecimal("1"), blockchain = Blockchain.XRP, type = AmountType.Coin),
+                fee = Amount(blockchain = Blockchain.XRP, value = BigDecimal.ZERO),
+            ),
+        )
+    }
+
+    @Test
+    fun `payment that created another account is not an activation of the wallet`() = runTest {
+        coEvery { networkProvider.getAccountTransactions(any()) } returns success(
+            payment(createdAccounts = listOf(COUNTERPARTY)),
+        )
+
+        val items = provider.coinHistory()
+
+        assertThat(items.map { it.type }).containsExactly(TransactionHistoryItem.TransactionType.Transfer)
+        coVerify(exactly = 0) { networkProvider.getReserveBase() }
+    }
+
+    @Test
+    fun `failed payment is not an activation`() = runTest {
+        coEvery { networkProvider.getAccountTransactions(any()) } returns success(
+            payment(
+                account = COUNTERPARTY,
+                destination = WALLET,
+                transactionResult = "tecNO_DST_INSUF_XRP",
+                createdAccounts = listOf(WALLET),
+            ),
+        )
+
+        val items = provider.coinHistory()
+
+        assertThat(items.map { it.type }).containsExactly(TransactionHistoryItem.TransactionType.Transfer)
+        coVerify(exactly = 0) { networkProvider.getReserveBase() }
+    }
+
+    @Test
+    fun `account activation is not shown in token history`() = runTest {
+        coEvery { networkProvider.getAccountTransactions(any()) } returns success(
+            payment(
+                account = COUNTERPARTY,
+                destination = WALLET,
+                amount = issued(BigDecimal.ONE),
+                createdAccounts = listOf(WALLET),
+            ),
+        )
+
+        val items = provider.tokenHistory()
+
+        assertThat(items.map { it.type }).containsExactly(TransactionHistoryItem.TransactionType.Transfer)
+        coVerify(exactly = 0) { networkProvider.getReserveBase() }
+    }
+
+    @Test
+    fun `reserve failure fails the page that activates the account`() = runTest {
+        val error = BlockchainSdkError.CustomError("failed")
+        coEvery { networkProvider.getAccountTransactions(any()) } returns success(
+            payment(account = COUNTERPARTY, destination = WALLET, createdAccounts = listOf(WALLET)),
+        )
+        coEvery { networkProvider.getReserveBase() } returns Result.Failure(error)
+
+        val result = provider.getTransactionsHistory(coinRequest())
+
+        assertThat(result).isEqualTo(Result.Failure(error))
+    }
+
+    // endregion
+
     private suspend fun XrpTransactionHistoryProvider.coinHistory(): List<TransactionHistoryItem> {
         val result = getTransactionsHistory(coinRequest()) as Result.Success
         return result.data.items
@@ -536,6 +633,7 @@ class XrpTransactionHistoryProviderTest {
         feeInDrops: BigDecimal? = FEE_DROPS,
         isValidated: Boolean = true,
         transactionResult: String? = "tesSUCCESS",
+        createdAccounts: List<String> = emptyList(),
     ) = XrpTransaction(
         hash = HASH,
         account = account,
@@ -547,9 +645,13 @@ class XrpTransactionHistoryProviderTest {
         date = RIPPLE_DATE,
         isValidated = isValidated,
         transactionResult = transactionResult,
+        createdAccounts = createdAccounts,
     )
 
-    private fun trustSet(limitAmount: XrpIssuedCurrencyAmount = issuedAmount(BigDecimal("100"))) = XrpTransaction(
+    private fun trustSet(
+        limitAmount: XrpIssuedCurrencyAmount = issuedAmount(BigDecimal("100")),
+        transactionResult: String = "tesSUCCESS",
+    ) = XrpTransaction(
         hash = HASH,
         account = WALLET,
         destination = null,
@@ -559,7 +661,7 @@ class XrpTransactionHistoryProviderTest {
         transactionType = "TrustSet",
         date = RIPPLE_DATE,
         isValidated = true,
-        transactionResult = "tesSUCCESS",
+        transactionResult = transactionResult,
     )
 
     private fun operation(
@@ -609,6 +711,8 @@ class XrpTransactionHistoryProviderTest {
 
         val DROPS: BigDecimal = BigDecimal("1500000")
         val FEE_DROPS: BigDecimal = BigDecimal("12")
+
+        val RESERVE_BASE: BigDecimal = BigDecimal("1")
 
         val TOKEN = Token(
             name = "USD",

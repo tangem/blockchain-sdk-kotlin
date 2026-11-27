@@ -9,6 +9,7 @@ import com.tangem.blockchain.blockchains.xrp.network.XrpTargetAccountResponse
 import com.tangem.blockchain.common.Token
 import com.tangem.blockchain.extensions.Result
 import com.tangem.blockchain.extensions.SimpleResult
+import java.math.BigDecimal
 
 internal class XrpNetworkProviderMock(
     private val isAccountCreatedResponse: Boolean = true,
@@ -48,6 +49,10 @@ internal class XrpNetworkProviderMock(
     }
 
     override suspend fun getAccountTransactions(request: XrpAccountTxRequest): Result<XrpAccountTxResponse> {
+        TODO("Not yet implemented")
+    }
+
+    override suspend fun getReserveBase(): Result<BigDecimal> {
         TODO("Not yet implemented")
     }
 }
