@@ -72,33 +72,149 @@ internal class MoralisSolanaCollectionsMergerTest {
         assertThat(MoralisSolanaCollectionsMerger.merge(legacy, emptyList())).isSameInstanceAs(legacy)
     }
 
-    private fun collection(address: String, asset: String): NFTCollection {
-        val identifier = NFTCollection.Identifier.Solana(address)
-        val nft = NFTAsset(
-            identifier = NFTAsset.Identifier.Solana(asset, null),
-            collectionIdentifier = identifier,
-            blockchainId = "solana",
-            contractType = "",
-            owner = "Owner",
-            name = asset,
-            description = null,
-            salePrice = null,
-            rarity = null,
-            media = null,
-            traits = emptyList(),
-            amount = 1.toBigInteger(),
-            decimals = 0,
+    @Test
+    fun `GIVEN legacy pNFT without traits WHEN wallet copy has traits THEN legacy copy is filled in place`() {
+        // Arrange
+        val legacyAsset = asset("CC", "mint").copy(name = "Legacy", media = media("legacy.png"))
+        val legacy = listOf(collection("CC", legacyAsset))
+        val walletCopy = asset("Other", "mint").copy(
+            name = "Pikachu",
+            description = "Graded card",
+            media = media("wallet.png"),
+            traits = listOf(NFTAsset.Trait("Category", "Pokemon")),
         )
-        return NFTCollection(
-            name = address,
-            identifier = identifier,
-            blockchainId = "solana",
-            description = null,
-            logoUrl = null,
-            count = 1,
-            assets = listOf(nft),
+        val wallet = listOf(collection("Other", walletCopy))
+
+        // Act
+        val merged = MoralisSolanaCollectionsMerger.merge(legacy, wallet)
+
+        // Assert
+        val expected = legacyAsset.copy(
+            name = "Pikachu",
+            description = "Graded card",
+            traits = listOf(NFTAsset.Trait("Category", "Pokemon")),
         )
+        assertThat(merged).containsExactly(collection("CC", expected))
     }
+
+    @Test
+    fun `GIVEN wallet copy with fewer traits WHEN merged THEN legacy copy is kept`() {
+        // Arrange
+        val legacyAsset = asset("CC", "mint").copy(
+            traits = listOf(NFTAsset.Trait("Category", "Pokemon"), NFTAsset.Trait("Grade", "10")),
+        )
+        val walletCopy = asset("CC", "mint").copy(name = "Wallet", traits = listOf(NFTAsset.Trait("Grade", "10")))
+
+        // Act
+        val merged = MoralisSolanaCollectionsMerger.merge(
+            listOf(collection("CC", legacyAsset)),
+            listOf(collection("CC", walletCopy)),
+        )
+
+        // Assert
+        assertThat(merged).containsExactly(collection("CC", legacyAsset))
+    }
+
+    @Test
+    fun `GIVEN wallet copy without traits WHEN merged THEN legacy copy is kept`() {
+        // Arrange
+        val legacyAsset = asset("CC", "mint")
+        val walletCopy = asset("CC", "mint").copy(name = "Wallet", description = "Wallet description")
+
+        // Act
+        val merged = MoralisSolanaCollectionsMerger.merge(
+            listOf(collection("CC", legacyAsset)),
+            listOf(collection("CC", walletCopy)),
+        )
+
+        // Assert
+        assertThat(merged).containsExactly(collection("CC", legacyAsset))
+    }
+
+    @Test
+    fun `GIVEN legacy pNFT without media WHEN filled THEN wallet image is shown`() {
+        // Arrange
+        val legacyAsset = asset("CC", "mint")
+        val walletCopy = asset("CC", "mint").copy(
+            media = media("wallet.png"),
+            traits = listOf(NFTAsset.Trait("Category", "Pokemon")),
+        )
+
+        // Act
+        val merged = MoralisSolanaCollectionsMerger.merge(
+            listOf(collection("CC", legacyAsset)),
+            listOf(collection("CC", walletCopy)),
+        )
+
+        // Assert
+        assertThat(merged.single().assets.single().media).isEqualTo(media("wallet.png"))
+    }
+
+    @Test
+    fun `GIVEN pNFT missing from legacy WHEN merged THEN it joins the collection with the same address`() {
+        // Arrange
+        val legacy = listOf(collection("CC", "known"))
+        val wallet = listOf(collection("CC", asset("CC", "known"), asset("CC", "new")))
+
+        // Act
+        val merged = MoralisSolanaCollectionsMerger.merge(legacy, wallet)
+
+        // Assert
+        assertThat(merged.single().assets.map { it.identifier.stringValue() }).containsExactly("known", "new").inOrder()
+        assertThat(merged.single().count).isEqualTo(2)
+    }
+
+    @Test
+    fun `GIVEN wallet collection with a legacy pNFT first WHEN appended THEN its logo comes from the remaining asset`() {
+        // Arrange
+        val legacy = listOf(collection("CC", "known"))
+        val wallet = listOf(
+            collection(
+                "Other",
+                asset("Other", "known").copy(media = media("known.png")),
+                asset("Other", "new").copy(media = media("new.png")),
+            ).copy(logoUrl = "known.png"),
+        )
+
+        // Act
+        val merged = MoralisSolanaCollectionsMerger.merge(legacy, wallet)
+
+        // Assert
+        val appended = merged.last()
+        assertThat(appended.assets.map { it.identifier.stringValue() }).containsExactly("new")
+        assertThat(appended.count).isEqualTo(1)
+        assertThat(appended.logoUrl).isEqualTo("new.png")
+    }
+
+    private fun collection(address: String, asset: String): NFTCollection = collection(address, asset(address, asset))
+
+    private fun collection(address: String, vararg assets: NFTAsset) = NFTCollection(
+        name = address,
+        identifier = NFTCollection.Identifier.Solana(address),
+        blockchainId = "solana",
+        description = null,
+        logoUrl = null,
+        count = assets.size,
+        assets = assets.toList(),
+    )
+
+    private fun asset(collectionAddress: String, tokenAddress: String) = NFTAsset(
+        identifier = NFTAsset.Identifier.Solana(tokenAddress, null),
+        collectionIdentifier = NFTCollection.Identifier.Solana(collectionAddress),
+        blockchainId = "solana",
+        contractType = "",
+        owner = "Owner",
+        name = tokenAddress,
+        description = null,
+        salePrice = null,
+        rarity = null,
+        media = null,
+        traits = emptyList(),
+        amount = 1.toBigInteger(),
+        decimals = 0,
+    )
+
+    private fun media(imageUrl: String) = NFTAsset.Media(animationUrl = null, imageUrl = imageUrl)
 
     private fun NFTAsset.Identifier.stringValue() = (this as NFTAsset.Identifier.Solana).tokenAddress
 }

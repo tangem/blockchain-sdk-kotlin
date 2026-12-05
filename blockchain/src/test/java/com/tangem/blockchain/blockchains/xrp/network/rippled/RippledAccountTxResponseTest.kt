@@ -134,7 +134,92 @@ class RippledAccountTxResponseTest {
         assertThat(result).isInstanceOf(Result.Failure::class.java)
     }
 
+    @Test
+    fun `created accounts are taken from the affected nodes`() {
+        val result = requireNotNull(adapter.fromJson(AFFECTED_NODES_RESPONSE)).toDomain()
+
+        val transaction = (result as Result.Success).data.transactions.single()
+        assertThat(transaction.createdAccounts).containsExactly("rReceiver")
+    }
+
+    @Test
+    fun `transaction without affected nodes has no created accounts`() {
+        val result = requireNotNull(adapter.fromJson(RESPONSE)).toDomain()
+
+        val transactions = (result as Result.Success).data.transactions
+        assertThat(transactions.flatMap { it.createdAccounts }).isEmpty()
+    }
+
     private companion object {
+
+        /**
+         * Nodes of other ledger entry types carry fields of other shapes, e.g. an object `Balance` of a trust line, and
+
+         */
+        val AFFECTED_NODES_RESPONSE = """
+            {
+              "result": {
+                "status": "success",
+                "transactions": [
+                  {
+                    "meta": {
+                      "AffectedNodes": [
+                        {
+                          "ModifiedNode": {
+                            "FinalFields": { "Account": "rSender", "Balance": "14325460", "OwnerCount": 0 },
+                            "LedgerEntryType": "AccountRoot",
+                            "PreviousFields": { "Balance": "15325472" }
+                          }
+                        },
+                        {
+                          "CreatedNode": {
+                            "LedgerEntryType": "AccountRoot",
+                            "NewFields": { "Account": "rReceiver", "Balance": "1000000", "Sequence": 103100999 }
+                          }
+                        },
+                        {
+                          "ModifiedNode": {
+                            "FinalFields": {
+                              "Balance": { "currency": "USD", "issuer": "rrrrrrrrrrrrrrrrrrrrBZbvji", "value": "1" },
+                              "Flags": 1114112
+                            },
+                            "LedgerEntryType": "RippleState",
+                            "PreviousFields": {
+                              "Balance": { "currency": "USD", "issuer": "rrrrrrrrrrrrrrrrrrrrBZbvji", "value": "0" }
+                            }
+                          }
+                        },
+                        {
+                          "ModifiedNode": {
+                            "FinalFields": { "Account": "rOwner", "Balance": "5999988", "OwnerCount": 1 },
+                            "LedgerEntryType": "AccountRoot",
+                            "PreviousFields": { "Balance": "6000000", "OwnerCount": 0 }
+                          }
+                        },
+                        {
+                          "DeletedNode": {
+                            "FinalFields": { "Account": "rDeleted", "Balance": "0", "OwnerCount": 0 },
+                            "LedgerEntryType": "AccountRoot"
+                          }
+                        }
+                      ],
+                      "TransactionResult": "tesSUCCESS"
+                    },
+                    "tx": {
+                      "Account": "rSender",
+                      "Amount": "1000000",
+                      "Destination": "rReceiver",
+                      "Fee": "12",
+                      "TransactionType": "Payment",
+                      "date": 808924800,
+                      "hash": "B1"
+                    },
+                    "validated": true
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
 
         val RESPONSE = """
             {

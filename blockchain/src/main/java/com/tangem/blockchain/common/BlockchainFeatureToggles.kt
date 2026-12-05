@@ -6,6 +6,8 @@ package com.tangem.blockchain.common
  * @property isYieldBalanceSeparated when true, token balances are the plain ERC-20 `balanceOf` of the wallet even if
  * yield is active, so funds supplied through the Yield Module are no longer folded into the token amount. The supplied
  * position must then be read separately via [com.tangem.blockchain.yieldsupply.YieldSupplyProvider].
+ * @property isSolanaPnftUniversalApiEnabled when true (with [isSolanaCoreNftEnabled]), Solana pNFTs are also requested
+ * from the Moralis Universal API and fill the attributes the legacy gateway misses (Collector Crypt cards).
  *
 [REDACTED_AUTHOR]
  */
@@ -22,4 +24,5 @@ class BlockchainFeatureToggles(
     val isYieldModuleV3Enabled: Boolean = false,
     val isSolanaCoreNftEnabled: Boolean = false,
     val isYieldBalanceSeparated: Boolean = false,
+    val isSolanaPnftUniversalApiEnabled: Boolean = false,
 )

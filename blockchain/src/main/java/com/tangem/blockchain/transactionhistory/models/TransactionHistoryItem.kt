@@ -38,6 +38,13 @@ data class TransactionHistoryItem(
         data class ContractMethod(val id: String, val callData: String? = null) : TransactionType
         data class ContractMethodName(val name: String?, val callData: String? = null) : TransactionType
 
+        /**
+         * The reserve the ledger locked out of the first incoming funds to create the account. Not a transaction of
+
+         * amount is the reserve the network requires now.
+         */
+        data object AccountActivation : TransactionType
+
         sealed interface SolanaStakingTransactionType : TransactionType {
             data class Stake(val validatorAddress: String?) : SolanaStakingTransactionType
             data object Unstake : SolanaStakingTransactionType

@@ -321,7 +321,7 @@ internal class SolanaCollectiblesVaultProviderTest {
     private fun tokenAccount(
         amount: String,
         mint: String = USDC_MINT,
-        owner: String = GachaVaultProgram.DEVNET.vaultAddress(PublicKey(OWNER)).getOrThrow().toBase58(),
+        owner: String = GachaVaultProgram.MAINNET.vaultAddress(PublicKey(OWNER)).getOrThrow().toBase58(),
     ): SolanaSplAccountInfo {
         val value = mockk<NewSolanaTokenResultObjects.Value> {
             every { data.parsed.info.mint } returns mint
@@ -370,7 +370,7 @@ internal class SolanaCollectiblesVaultProviderTest {
     }
 
     private fun Message.assertWithdraw(withdraw: Message.Ix, destination: String) {
-        val vault = GachaVaultProgram.DEVNET.vaultAddress(PublicKey(OWNER)).getOrThrow().toBase58()
+        val vault = GachaVaultProgram.MAINNET.vaultAddress(PublicKey(OWNER)).getOrThrow().toBase58()
         assertThat(keysOf(withdraw))
             .containsExactly(vault, OWNER, VAULT_USDC, USDC_MINT, destination, TOKEN_PROGRAM)
             .inOrder()
@@ -437,15 +437,15 @@ internal class SolanaCollectiblesVaultProviderTest {
 
     private fun createProvider(networkService: SolanaNetworkService) = SolanaCollectiblesVaultProvider(
         owner = PublicKey(OWNER),
-        program = GachaVaultProgram.DEVNET,
+        program = GachaVaultProgram.MAINNET,
         multiNetworkProvider = MultiNetworkProvider(
             providers = listOf(networkService),
-            blockchain = Blockchain.SolanaTestnet,
+            blockchain = Blockchain.Solana,
         ),
     )
 
     private fun configAccount(): SolanaNetworkService = networkService(
-        Result.Success(accountValue(owner = GachaVaultProgram.DEVNET.programId.toBase58(), data = CONFIG_DATA)),
+        Result.Success(accountValue(owner = GachaVaultProgram.MAINNET.programId.toBase58(), data = CONFIG_DATA)),
     )
 
     private fun absentAccount(): SolanaNetworkService =
@@ -471,12 +471,12 @@ internal class SolanaCollectiblesVaultProviderTest {
 
     private companion object {
         const val OWNER = "CfzgiAsor8k46oAr1zLybapCbAK44892DYxBJUerNX31"
-        const val CONFIG_ADDRESS = "2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt"
-        const val USDC_MINT = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
-        const val VAULT_USDC = "DDNGkb4JqVArVD5rBkMrMjEyoRu7uyvHzQjTZ1hVvSw2"
+        const val CONFIG_ADDRESS = "6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7"
+        const val USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        const val VAULT_USDC = "J44VLwexThJ9wN3jijGb1LuVBdMb9SEZrhnue4E8XK6D"
         const val USDC_DECIMALS = 6
         val OTHER_KEY: String = PublicKey(ByteArray(32) { 0x31 }).toBase58()
-        const val PROGRAM_ID = "FKWs2cd5E9Fi8t2Gqbq6SkgekL4MJwZgkRMrGFcPGVvt"
+        const val PROGRAM_ID = "AQEdKVxXZ8UCVP9WNEoiVgnCMpDy5JcQgbSnvVU5sbLk"
         const val COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
         const val ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
         const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
@@ -488,9 +488,9 @@ internal class SolanaCollectiblesVaultProviderTest {
         val DESTINATION_TOKEN_ACCOUNT: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x32 }).toBase58()
         val BLOCKHASH: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x33 }).toBase58()
 
-        /** The real devnet `Config` account, the same bytes [GachaConfigParserTest] parses. */
-        const val CONFIG_DATA = "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZOkoOVUJZf/U1krKr0bUXfcxjltP" +
-            "V8kMSH1gYl2Cm4N7fy0cuyqWE898cxB+2eWbsly3UMvNn28ivBeM36RXWJqDYns9odIGonY0uuju24A9Rmp0PzTCH4ogzNL9" +
-            "Zgl/mGQA9AEA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        /** The real mainnet `Config` account, the same bytes [GachaConfigParserTest] parses. */
+        const val CONFIG_DATA = "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZMb6evO+2606PWXzaqvJdDGxu+TC" +
+            "0vbg5HymAgNFL11htGWYsTFZUah52DSEhynU5efNEujJABqz15cO6E1rpA/R7AC4Xn5mZ9H4taV2YHJSWtfK9t8pbOWUsJGn" +
+            "MK7nuGQA9AEA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     }
 }

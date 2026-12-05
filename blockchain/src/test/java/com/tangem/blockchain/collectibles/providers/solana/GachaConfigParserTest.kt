@@ -6,25 +6,24 @@ import org.junit.Test
 import java.util.Base64
 
 /**
- * Parses the real `Config` account of the devnet deployment, `2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt`.
+ * Parses the real `Config` account of the mainnet deployment, `6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7`.
  */
 internal class GachaConfigParserTest {
 
     private val data = Base64.getDecoder().decode(
-        "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZOkoOVUJZf/U1krKr0bUXfcxjltPV8kMSH1gYl2Cm4N7" +
-            "fy0cuyqWE898cxB+2eWbsly3UMvNn28ivBeM36RXWJqDYns9odIGonY0uuju24A9Rmp0PzTCH4ogzNL9Zgl/mGQA9AEA/wAA" +
+        "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZMb6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11h" +
+            "tGWYsTFZUah52DSEhynU5efNEujJABqz15cO6E1rpA/R7AC4Xn5mZ9H4taV2YHJSWtfK9t8pbOWUsJGnMK7nuGQA9AEA/wAA" +
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
     )
 
     @Test
-    fun `the devnet config account is parsed field by field`() {
+    fun `the mainnet config account is parsed field by field`() {
         val config = requireNotNull(GachaConfigParser.parse(data))
 
         assertThat(config.admin).isEqualTo("CfzgiAsor8k46oAr1zLybapCbAK44892DYxBJUerNX31")
-        // Collector Crypt's own mint, deliberately not Circle's USDC.
-        assertThat(config.usdcMint).isEqualTo("Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr")
-        assertThat(config.gachaUsdcAccount).isEqualTo("9ZSgA3PMjeAU8K6CWzgJ8oDnhZwwSgHZu6KP3X95t7Jq")
-        assertThat(config.feeUsdcAccount).isEqualTo("9qsWLjBgicHNncaM1qtLb4jqj4a4NixMwvNXNmsqQyV9")
+        assertThat(config.usdcMint).isEqualTo("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")
+        assertThat(config.gachaUsdcAccount).isEqualTo("D9CEogjHA6CpS12F8St9zpSco7pQKJB5uR1RqDsuzQZk")
+        assertThat(config.feeUsdcAccount).isEqualTo("F8Svzbz9geNzLYEo6dtyEYhXwTkKT6auJcpC4Nx5aGAB")
         assertThat(config.minFeeBps).isEqualTo(100)
         assertThat(config.maxFeeBps).isEqualTo(500)
         assertThat(config.isPaused).isFalse()

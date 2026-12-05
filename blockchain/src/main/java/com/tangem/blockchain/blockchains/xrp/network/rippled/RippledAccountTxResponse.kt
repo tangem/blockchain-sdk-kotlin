@@ -69,6 +69,37 @@ internal data class RippledTransactionInfo(
 internal data class RippledTransactionMeta(
     @Json(name = "TransactionResult")
     val transactionResult: String? = null,
+
+    @Json(name = "AffectedNodes")
+    val affectedNodes: List<RippledAffectedNode>? = null,
+)
+
+/**
+
+ *
+ * https://xrpl.org/docs/references/protocol/transactions/metadata#affectednodes
+ */
+@JsonClass(generateAdapter = true)
+internal data class RippledAffectedNode(
+    @Json(name = "CreatedNode")
+    val createdNode: RippledLedgerNode? = null,
+)
+
+@JsonClass(generateAdapter = true)
+internal data class RippledLedgerNode(
+    @Json(name = "LedgerEntryType")
+    val ledgerEntryType: String? = null,
+
+    /** Fields of a created object */
+    @Json(name = "NewFields")
+    val newFields: RippledLedgerNodeFields? = null,
+)
+
+/** The `AccountRoot` fields the history needs. The fields of the other ledger entry types are skipped */
+@JsonClass(generateAdapter = true)
+internal data class RippledLedgerNodeFields(
+    @Json(name = "Account")
+    val account: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -13,6 +13,7 @@ import com.tangem.blockchain.extensions.toBigDecimalOrDefault
 import com.tangem.blockchain.network.createRetrofitInstance
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import java.math.BigDecimal
 
 internal class RippledNetworkProvider(
     override val baseUrl: String,
@@ -223,6 +224,20 @@ internal class RippledNetworkProvider(
         }
     }
 
+    override suspend fun getReserveBase(): Result<BigDecimal> {
+        return try {
+            val base = retryIO { api.getServerState() }.result?.state?.validatedLedger?.reserveBase
+
+            if (base == null) {
+                Result.Failure(BlockchainSdkError.CustomError("server_state response contains no reserve"))
+            } else {
+                Result.Success(base.toBigDecimal().movePointLeft(decimals))
+            }
+        } catch (exception: Exception) {
+            Result.Failure(exception.toBlockchainSdkError())
+        }
+    }
+
     private companion object {
         const val ZERO = 0L
         const val ZERO_TRANSFER_RATE = 1_000_000_000L // 1 billion means no transfer rate
@@ -290,8 +305,17 @@ private fun RippledTransactionInfo.toDomain(): XrpTransaction? {
         date = tx.date,
         isValidated = isValidated == true,
         transactionResult = meta?.transactionResult,
+        createdAccounts = meta?.affectedNodes.orEmpty().mapNotNull { it.createdAccount() },
     )
 }
+
+private fun RippledAffectedNode.createdAccount(): String? {
+    return createdNode?.takeIf(RippledLedgerNode::isAccountRoot)?.newFields?.account
+}
+
+private fun RippledLedgerNode.isAccountRoot(): Boolean = ledgerEntryType == ACCOUNT_ROOT_LEDGER_ENTRY_TYPE
+
+private const val ACCOUNT_ROOT_LEDGER_ENTRY_TYPE = "AccountRoot"
 
 private fun RippledTransactionAmount.toDomain(): XrpTransactionAmount? = when (this) {
     is RippledTransactionAmount.Drops -> value.toBigDecimalOrNull()?.let(XrpTransactionAmount::Drops)

@@ -25,6 +25,8 @@ internal class XDCWalletManager(
     supportsENS = false,
 ) {
 
+    override val isBatchSigningSupported: Boolean = false
+
     override suspend fun send(
         transactionData: TransactionData,
         signer: TransactionSigner,

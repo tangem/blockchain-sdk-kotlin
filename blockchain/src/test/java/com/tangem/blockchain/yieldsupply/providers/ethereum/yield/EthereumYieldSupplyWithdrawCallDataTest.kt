@@ -45,4 +45,29 @@ internal class EthereumYieldSupplyWithdrawCallDataTest {
         val malformedAddr = EthereumYieldSupplyWithdrawCallData("0xG234567890123456789012345678901234567890", amount)
         Truth.assertThat(malformedAddr.validate(blockchain)).isFalse()
     }
+
+    @Test
+    fun `decode gives the token and the amount in the smallest units`() {
+        val rawData = "0xf3fef3a30000000000000000000000001234567890abcdef1234567890abcdef123456780000000000000000000000000000000000000000000000000000000000002710"
+
+        val actual = EthereumYieldSupplyWithdrawCallData.decode(rawData)
+
+        Truth.assertThat(actual).isNotNull()
+        Truth.assertThat(actual!!.tokenContractAddress).isEqualTo(tokenContractAddress)
+        Truth.assertThat(actual.amount.value).isEqualTo(BigDecimal("10000"))
+        Truth.assertThat(actual.data).isEqualTo(methodId + tokenAddressData + amountData)
+    }
+
+    @Test
+    fun `decode refuses anything but a flat withdraw call`() {
+        val anotherMethod = "0x84276d810000000000000000000000001234567890abcdef1234567890abcdef123456780000000000000000000000000000000000000000000000000000000000002710"
+        val extraBytes = "0xf3fef3a30000000000000000000000001234567890abcdef1234567890abcdef12345678000000000000000000000000000000000000000000000000000000000000271000"
+        val cutShort = "0xf3fef3a30000000000000000000000001234567890abcdef1234567890abcdef12345678"
+        val dirtyToken = "0xf3fef3a31000000000000000000000001234567890abcdef1234567890abcdef123456780000000000000000000000000000000000000000000000000000000000002710"
+        val zeroToken = "0xf3fef3a300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710"
+
+        listOf(anotherMethod, extraBytes, cutShort, dirtyToken, zeroToken).forEach { rawData ->
+            Truth.assertThat(EthereumYieldSupplyWithdrawCallData.decode(rawData)).isNull()
+        }
+    }
 }

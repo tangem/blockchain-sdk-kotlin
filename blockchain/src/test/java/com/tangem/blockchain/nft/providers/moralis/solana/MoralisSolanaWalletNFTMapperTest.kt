@@ -5,15 +5,16 @@ import com.squareup.moshi.Moshi
 import com.tangem.blockchain.common.Blockchain
 import com.tangem.blockchain.nft.models.NFTAsset
 import com.tangem.blockchain.nft.models.NFTCollection
+import com.tangem.blockchain.nft.models.SolanaNFTTokenStandard
 import com.tangem.blockchain.nft.providers.moralis.solana.network.MoralisWalletNFTsResponse
 import org.junit.Test
 
-internal class MoralisSolanaCoreNFTMapperTest {
+internal class MoralisSolanaWalletNFTMapperTest {
 
     private val adapter = Moshi.Builder().build().adapter(MoralisWalletNFTsResponse::class.java)
-    private val mapper = MoralisSolanaCoreNFTMapper(Blockchain.Solana)
+    private val mapper = MoralisSolanaWalletNFTMapper(Blockchain.Solana)
 
-    private val collections = mapper.toCollections(parse(MoralisSolanaFixtures.coreResponse), owner = "Owner")
+    private val collections = map(parse(MoralisSolanaFixtures.coreResponse))
 
     @Test
     fun `only core assets with an address are mapped and grouped by collection address`() {
@@ -73,7 +74,7 @@ internal class MoralisSolanaCoreNFTMapperTest {
         )
 
         // Act
-        val asset = mapper.toCollections(items, owner = "Owner").single().assets.single()
+        val asset = map(items).single().assets.single()
 
         // Assert
         assertThat(asset.media?.imageUrl).isEqualTo("https://example.com/media.png")
@@ -102,7 +103,7 @@ internal class MoralisSolanaCoreNFTMapperTest {
         )
 
         // Act
-        val asset = mapper.toCollections(items, owner = "Owner").single().assets.single()
+        val asset = map(items).single().assets.single()
 
         // Assert
         assertThat(asset.media?.imageUrl).isEqualTo("https://example.com/metadata.png")
@@ -134,7 +135,7 @@ internal class MoralisSolanaCoreNFTMapperTest {
         )
 
         // Act
-        val asset = mapper.toCollections(items, owner = "Owner").single().assets.single()
+        val asset = map(items).single().assets.single()
 
         // Assert
         assertThat(asset.media?.imageUrl).isEqualTo("https://media.moralis.io/medium.png")
@@ -159,7 +160,7 @@ internal class MoralisSolanaCoreNFTMapperTest {
         )
 
         // Act
-        val asset = mapper.toCollections(items, owner = "Owner").single().assets.single()
+        val asset = map(items).single().assets.single()
 
         // Assert
         assertThat(asset.media?.imageUrl).isEqualTo("https://example.com/metadata.png")
@@ -178,7 +179,7 @@ internal class MoralisSolanaCoreNFTMapperTest {
         """.trimIndent()
 
         // Act
-        val collections = mapper.toCollections(parse(response), owner = "Owner")
+        val collections = map(parse(response))
 
         // Assert
         assertThat(collections.map { it.identifier }).containsExactly(NFTCollection.Identifier.Solana(null))
@@ -193,7 +194,7 @@ internal class MoralisSolanaCoreNFTMapperTest {
         """.trimIndent()
 
         // Act
-        val collections = mapper.toCollections(parse(response), owner = "Owner")
+        val collections = map(parse(response))
 
         // Assert
         assertThat(collections).isEmpty()
@@ -211,12 +212,86 @@ internal class MoralisSolanaCoreNFTMapperTest {
         """.trimIndent()
 
         // Act
-        val asset = mapper.toCollections(parse(response), owner = "Owner").single().assets.single()
+        val asset = map(parse(response)).single().assets.single()
 
         // Assert
         assertThat(asset.name).isEqualTo("Card #5")
     }
 
+    @Test
+    fun `GIVEN pNFT and other standards WHEN map THEN only the requested standards are kept`() {
+        // Arrange
+        val response = """
+        {
+          "result": [
+            { "tokenAddress": "Core", "tokenStandard": "MplCore" },
+            { "tokenAddress": "Pnft", "tokenStandard": "ProgrammableNft" },
+            { "tokenAddress": "Edition", "tokenStandard": "ProgrammableNftEdition" },
+            { "tokenAddress": "Token2022", "tokenStandard": "Token2022" }
+          ]
+        }
+        """.trimIndent()
+
+        // Act
+        val collections = map(parse(response))
+
+        // Assert
+        assertThat(collections.flatMap { it.assets }.map { it.identifier }).containsExactly(
+            NFTAsset.Identifier.Solana("Core", "MplCore"),
+            NFTAsset.Identifier.Solana("Pnft", "ProgrammableNft"),
+        ).inOrder()
+    }
+
+    @Test
+    fun `GIVEN one token address on two pages WHEN map THEN the first copy is kept`() {
+        // Arrange
+        val response = """
+        {
+          "result": [
+            { "tokenAddress": "Pnft", "tokenStandard": "ProgrammableNft", "name": "First" },
+            { "tokenAddress": "Pnft", "tokenStandard": "ProgrammableNft", "name": "Second" }
+          ]
+        }
+        """.trimIndent()
+
+        // Act
+        val assets = map(parse(response)).flatMap { it.assets }
+
+        // Assert
+        assertThat(assets.map { it.name }).containsExactly("First")
+    }
+
+    @Test
+    fun `GIVEN only Core is requested WHEN map THEN pNFT assets are dropped`() {
+        // Arrange
+        val response = """
+        {
+          "result": [
+            { "tokenAddress": "Core", "tokenStandard": "MplCore" },
+            { "tokenAddress": "Pnft", "tokenStandard": "ProgrammableNft" }
+          ]
+        }
+        """.trimIndent()
+
+        // Act
+        val collections = mapper.toCollections(
+            parse(response),
+            owner = "Owner",
+            tokenStandards = setOf(SolanaNFTTokenStandard.MPL_CORE),
+        )
+
+        // Assert
+        assertThat(collections.flatMap { it.assets }.map { it.identifier })
+            .containsExactly(NFTAsset.Identifier.Solana("Core", "MplCore"))
+    }
+
+    private fun map(items: List<MoralisWalletNFTsResponse.Item>) =
+        mapper.toCollections(items, owner = "Owner", tokenStandards = TOKEN_STANDARDS)
+
     private fun parse(json: String): List<MoralisWalletNFTsResponse.Item> =
         requireNotNull(adapter.fromJson(json)).result.orEmpty()
+
+    private companion object {
+        val TOKEN_STANDARDS = setOf(SolanaNFTTokenStandard.MPL_CORE, SolanaNFTTokenStandard.PROGRAMMABLE_NFT)
+    }
 }

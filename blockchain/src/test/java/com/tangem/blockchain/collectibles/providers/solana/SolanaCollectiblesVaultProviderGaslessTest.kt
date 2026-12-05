@@ -26,10 +26,10 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
 
     private val provider = SolanaCollectiblesVaultProvider(
         owner = PublicKey(OWNER),
-        program = GachaVaultProgram.DEVNET,
+        program = GachaVaultProgram.MAINNET,
         multiNetworkProvider = MultiNetworkProvider(
             providers = listOf(networkService()),
-            blockchain = Blockchain.SolanaTestnet,
+            blockchain = Blockchain.Solana,
         ),
     )
 
@@ -49,7 +49,7 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         // Assert
         val message = Message.parse(SolanaTransactionHelper.extractMessage(result))
         assertThat(
-            message.accountsOf(GachaVaultProgram.DEVNET.programId)[INIT_VAULT_PAYER_SLOT],
+            message.accountsOf(GachaVaultProgram.MAINNET.programId)[INIT_VAULT_PAYER_SLOT],
         ).isEqualTo(SPONSOR_INDEX)
         assertThat(message.accountsOf(Program.Id.splAssociatedTokenAccount)[ATA_PAYER_SLOT]).isEqualTo(SPONSOR_INDEX)
     }
@@ -100,7 +100,7 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         assertThat(
             message.accountsOf(Program.Id.splAssociatedTokenAccount)[ATA_PAYER_SLOT],
         ).isEqualTo(SPONSOR_INDEX)
-        assertThat(message.accountsOf(GachaVaultProgram.DEVNET.programId)).doesNotContain(SPONSOR_INDEX)
+        assertThat(message.accountsOf(GachaVaultProgram.MAINNET.programId)).doesNotContain(SPONSOR_INDEX)
     }
 
     @Test
@@ -193,7 +193,7 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
                     "data" to listOf(CONFIG_DATA, "base64"),
                     "executable" to false,
                     "lamports" to 1L,
-                    "owner" to GachaVaultProgram.DEVNET.programId.toBase58(),
+                    "owner" to GachaVaultProgram.MAINNET.programId.toBase58(),
                     "space" to 0L,
                 ),
             ),
@@ -269,7 +269,7 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         val SESSION_KEY: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x21 }).toBase58()
         val SPONSOR: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x22 }).toBase58()
         val BLOCKHASH: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x23 }).toBase58()
-        const val CONFIG_ADDRESS = "2jrR9vtzhxYiuxB5aTKWQvgH8FVp3xcC9EinhMGwbsZt"
+        const val CONFIG_ADDRESS = "6KYqD3JnqeqGVQfF2f5FrxKKNuKvsb1LS2TFrd25o6C7"
         const val LAST_VALID_BLOCK_HEIGHT = 123L
         const val SPONSOR_INDEX = 0
         val RECIPIENT: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x24 }).toBase58()
@@ -277,16 +277,16 @@ internal class SolanaCollectiblesVaultProviderGaslessTest {
         val RECIPIENT_WITH_ATA: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x26 }).toBase58()
         val RECIPIENT_UNREACHABLE: String = PublicKey(ByteArray(PUBLIC_KEY_LENGTH) { 0x27 }).toBase58()
         val RPC_ERROR = BlockchainSdkError.CustomError("RPC is down")
-        const val USDC_MINT = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
+        const val USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
         const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val INIT_VAULT_PAYER_SLOT = 2
         const val ATA_PAYER_SLOT = 0
         const val SIGNATURE_LENGTH = 64
         val SIGNATURE = ByteArray(SIGNATURE_LENGTH) { 0x5A }
 
-        /** The real devnet `Config` account, the same bytes [GachaConfigParserTest] parses. */
-        const val CONFIG_DATA = "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZOkoOVUJZf/U1krKr0bUXfcxjltP" +
-            "V8kMSH1gYl2Cm4N7fy0cuyqWE898cxB+2eWbsly3UMvNn28ivBeM36RXWJqDYns9odIGonY0uuju24A9Rmp0PzTCH4ogzNL9" +
-            "Zgl/mGQA9AEA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        /** The real mainnet `Config` account, the same bytes [GachaConfigParserTest] parses. */
+        const val CONFIG_DATA = "mwyq4B76zIKtbdnm3fQfKiZwulw19xJe+Y62TcL9MF5YyYuupu7XZMb6evO+2606PWXzaqvJdDGxu+TC" +
+            "0vbg5HymAgNFL11htGWYsTFZUah52DSEhynU5efNEujJABqz15cO6E1rpA/R7AC4Xn5mZ9H4taV2YHJSWtfK9t8pbOWUsJGn" +
+            "MK7nuGQA9AEA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     }
 }

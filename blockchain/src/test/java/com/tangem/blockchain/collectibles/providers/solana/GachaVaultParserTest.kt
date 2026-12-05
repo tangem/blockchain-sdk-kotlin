@@ -8,8 +8,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Synthetic: the devnet deployment has no live vault (the smoke run closed its one). The account is assembled from
- * the IDL layout, with distinct values in every field so a swapped offset shows up.
+ * Synthetic: the account is assembled from the IDL layout, with distinct values in every field so a swapped offset
+ * shows up.
  */
 internal class GachaVaultParserTest {
 

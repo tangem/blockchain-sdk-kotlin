@@ -90,6 +90,11 @@ class SafeEthereumWalletManager @Suppress("LongParameterList") internal construc
         return refused()
     }
 
+    override suspend fun signMultipleForBroadcast(
+        transactionDataList: List<TransactionData>,
+        signer: TransactionSigner,
+    ): Result<List<EthereumSignedTransaction>> = refused()
+
     override suspend fun prepareAndSignMultiple(
         transactionDataList: List<TransactionData>,
         signer: TransactionSigner,
